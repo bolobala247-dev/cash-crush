@@ -1,35 +1,50 @@
-// Đọc một câu như "ăn tối 65k", "lương 18tr", "lunch 65k yesterday" thành thu/chi, số tiền, nhóm, ngày, ghi chú.
-export const DEFAULT_CATS = [['an', 'out'], ['di', 'out'], ['nha', 'out'], ['mua', 'out'], ['khac', 'out'], ['luong', 'in'], ['lamthem', 'in'], ['thuong', 'in'], ['duoccho', 'in'], ['thukhac', 'in']];
+// Đọc một câu như "ăn tối 65k", "lương 18tr", "lunch 65k yesterday" thành thu/chi, số tiền, nhóm, nhóm nhỏ, ngày, ghi chú.
+// Khoá là mã nhóm hoặc mã nhóm nhỏ. Dấu ! đứng trước: chỉ khớp khi gõ đủ dấu, vì bỏ dấu sẽ trùng từ khác.
 const WORDS = {
-  an: 'ăn,uống,ăn sáng,ăn trưa,ăn tối,ăn vặt,phở,bún,bánh mì,bánh,cơm,cơm trưa,cơm tối,xôi,cháo,mì,lẩu,nướng,gà,hải sản,cà phê,cafe,trà sữa,trà đá,trà,nước mía,sinh tố,bia,nhậu,đi chợ,rau,thịt,trái cây,kem,pizza,đồ ăn,lương thực,food,breakfast,lunch,dinner,snack,coffee,tea,beer,drinks,groceries,restaurant',
-  di: 'xăng,đổ xăng,grab,taxi,xe ôm,xe buýt,xe bus,vé xe,vé tàu,vé máy bay,gửi xe,giữ xe,rửa xe,sửa xe,thay nhớt,đỗ xe,cầu đường,xanh sm,tàu điện,fuel,petrol,bus,train,flight,parking,uber',
-  nha: 'tiền nhà,thuê nhà,tiền điện,tiền nước,điện,wifi,internet,tiền mạng,mạng,ga,gas,bình gas,chung cư,phí quản lý,sửa nhà,nước giặt,dọn nhà,rác,rent,electricity,water bill',
-  mua: 'mua,siêu thị,quần,áo,giày,dép,túi,shopee,lazada,tiki,điện thoại,mỹ phẩm,son,sách,đồ chơi,quà,tai nghe,shopping,clothes,shoes,book,phone,gift for',
-  khac: 'trả lương,trả nợ,cho vay,cho mẹ,cho bố,cho con,mừng cưới,lì xì cho',
+  an: 'ăn,uống,đồ ăn,đồ uống,ăn uống,food,drinks',
+  cho: '!chợ,đi chợ,siêu thị,rau,thịt,trứng,gạo,trái cây,hoa quả,lương thực,groceries,supermarket,winmart,win mart,tops market,coopmart,co opmart,lotte mart,big c,bách hoá xanh,bách hóa xanh',
+  anngoai: 'ăn sáng,ăn trưa,ăn tối,ăn vặt,ăn ngoài,phở,bún,bánh mì,bánh,cơm,cơm trưa,cơm tối,xôi,cháo,mì,lẩu,nướng,!gà,hải sản,bia,nhậu,kem,pizza,nhà hàng,quán ăn,grabfood,grab food,shopeefood,shopee food,breakfast,lunch,dinner,snack,beer,restaurant',
+  caphe: 'cà phê,cafe,coffee,highlands,highlands coffee,phúc long,starbucks,trà sữa,trà đá,!trà,nước mía,sinh tố,tea',
+  di: 'xe buýt,xe bus,vé xe,vé tàu,vé máy bay,rửa xe,sửa xe,thay nhớt,cầu đường,tàu điện,đi lại,bus,train,flight',
+  xang: 'xăng,đổ xăng,fuel,petrol', grab: 'grab,taxi,xe ôm,xanh sm,uber,gojek', guixe: 'gửi xe,giữ xe,đỗ xe,parking',
+  nha: 'ga,gas,bình gas,chung cư,phí quản lý,sửa nhà,nước giặt,dọn nhà,!rác,tiền rác',
+  tiennha: 'tiền nhà,thuê nhà,tiền trọ,tiền phòng,rent', diennuoc: 'tiền điện,tiền nước,tiền điện nước,điện nước,!điện,electricity,water bill', internet: 'wifi,internet,tiền mạng,!mạng',
+  mua: 'mua,mua sắm,shopee,lazada,tiki,điện thoại,!sách,mua sách,đồ chơi,!quà,mua quà,tai nghe,shopping,book,phone,gift for',
+  quanao: 'quần,!áo,quần áo,áo khoác,áo thun,áo sơ mi,giày,!dép,!túi,túi xách,clothes,shoes', lamdep: 'mỹ phẩm,son,cắt tóc,làm tóc,làm móng,nail,spa,haircut,makeup', canhan: 'dầu gội,sữa tắm,kem đánh răng,bàn chải,khăn giấy,đồ dùng cá nhân,shampoo,toothpaste',
+  giaitri: 'giải trí,entertainment', dichvu: 'netflix,spotify,youtube premium,icloud,google one,subscription', vuichoi: 'xem phim,phim,vé xem phim,karaoke,du lịch,game,chơi game,khu vui chơi,vui chơi,concert,movie,movies,travel',
+  suckhoe: 'thuốc,nhà thuốc,mua thuốc,khám,khám bệnh,bệnh viện,viện phí,bác sĩ,nha khoa,nhổ răng,tập gym,gym,bảo hiểm y tế,sức khoẻ,sức khỏe,medicine,doctor,dentist,pharmacy,hospital',
+  giaoduc: 'học phí,học thêm,đóng học,khoá học,khóa học,sách giáo khoa,học tiếng anh,giáo dục,tuition,course,school',
+  khac: 'trả lương,trả nợ,trả góp,cho vay,cho mẹ,cho bố,cho con,mừng cưới,lì xì cho',
   luong: 'lương,tiền lương,nhận lương,lương tháng,salary,paycheck,wage', lamthem: 'làm thêm,freelance,việc ngoài,tăng ca,side job,overtime', thuong: 'thưởng,tiền thưởng,thưởng tết,bonus',
   duoccho: 'được cho,mẹ cho,bố cho,ba cho,ông cho,bà cho,lì xì,gift from,gift money', thukhac: 'hoàn tiền,bán đồ,bán hàng,tiền bán,tiền lãi,lãi tiết kiệm,trúng số,được trả,thu nhập,thu tiền,refund,sold,interest,income,cashback',
 };
+const WEAK = new Set(['ăn', 'uống', 'mua']); // từ chung chung, nhường cho từ cụ thể hơn
 export const MAX = 99999999999;
 export const strip = s => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
 const words = s => ' ' + s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
 export const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-const other = type => type === 'in' ? 'thukhac' : 'khac';
+export const other = type => type === 'in' ? 'thukhac' : 'khac';
 
-// cats: danh sách nhóm {id, type, name}. type: chỉ đoán trong thu hoặc chi, bỏ trống thì đoán cả hai.
-export function guess(note, cats, past = [], type) {
-  const w = words(note), pool = cats.filter(c => !type || c.type === type);
-  let best = pool.find(c => c.id === other(type || 'out')), len = 0;
-  if (w.trim()) {
-    const same = past.findLast(e => words(e.note) === w && pool.some(c => c.id === e.cat));
-    if (same) return { cat: same.cat, type: same.type };
-    const plain = strip(w) === w; // gõ không dấu thì so không dấu
-    for (const c of pool) for (const k of [...(WORDS[c.id] || '').split(','), ...(c.name ? [words(c.name).trim()] : [])]) {
-      const key = plain ? strip(k) : k;
-      if (k && key.length > len && w.includes(' ' + key + ' ')) { best = c; len = key.length; }
-    }
+// book: {cats: [{id, type, name}], subs: [{id, cat, name}]}. type: chỉ đoán trong thu hoặc chi, bỏ trống thì đoán cả hai.
+// hit: có tìm thấy căn cứ để đoán hay không.
+export function guess(note, book, past = [], type) {
+  const w = words(note), pool = new Map(book.cats.filter(c => !type || c.type === type).map(c => [c.id, c]));
+  const none = { cat: other(type || 'out'), sub: '', type: type || 'out', hit: false };
+  if (!w.trim()) return none;
+  const same = past.findLast(e => pool.has(e.cat) && words(e.note) === w);
+  if (same) return { cat: same.cat, sub: same.sub || '', type: pool.get(same.cat).type, hit: true };
+  const plain = strip(w) === w; // gõ không dấu thì so không dấu
+  let best = none, top = 0;
+  const targets = [...[...pool.values()].map(c => ({ id: c.id, name: c.name, cat: c.id, sub: '' })), ...book.subs.filter(s => pool.has(s.cat)).map(s => ({ id: s.id, name: s.name, cat: s.cat, sub: s.id }))];
+  for (const t of targets) for (let k of [...(WORDS[t.id] || '').split(','), ...(t.name ? [words(t.name).trim()] : [])]) {
+    const strict = k[0] === '!'; if (strict) k = k.slice(1);
+    const key = plain && !strict ? strip(k) : k;
+    if (!key || !w.includes(' ' + key + ' ')) continue;
+    const score = WEAK.has(k) ? .5 : key.length + (key === k ? .2 : 0) + (t.sub ? .1 : 0);
+    if (score > top) { top = score; best = { cat: t.cat, sub: t.sub, type: pool.get(t.cat).type, hit: true }; }
   }
-  return { cat: best.id, type: best.type };
+  return best;
 }
 
 const num = s => /^\d{1,3}([.,]\d{3})+$/.test(s) ? +s.replace(/[.,]/g, '') : parseFloat(s.replace(',', '.'));
@@ -46,7 +61,7 @@ const RULES = [
 ];
 const REL = [[/hôm kia|hom kia/i, -2], [/hôm qua|hom qua|yesterday/i, -1], [/hôm nay|hom nay|today/i, 0]];
 
-export function parse(text, cats, past = [], today = new Date()) {
+export function parse(text, book, past = [], today = new Date()) {
   let t = text.normalize('NFC').trim(), date = dayKey(today), amount = 0, type;
   if (/^[+-]/.test(t)) { type = t[0] === '+' ? 'in' : 'out'; t = t.slice(1); }
   const rel = REL.find(r => r[0].test(t));
@@ -65,5 +80,5 @@ export function parse(text, cats, past = [], today = new Date()) {
   }
   let note = t.replace(/\s+/g, ' ').trim();
   note = note.charAt(0).toUpperCase() + note.slice(1);
-  return { amount, note, date, ...guess(note, cats, past, type) };
+  return { amount, note, date, ...guess(note, book, past, type) };
 }
