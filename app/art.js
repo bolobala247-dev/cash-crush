@@ -11,6 +11,7 @@ const i = d => `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentCo
 export const icon = {
   close: i('M6 6l12 12M18 6L6 18'), left: i('M15 5l-7 7 7 7'), right: i('M9 5l7 7-7 7'), plus: i('M12 5v14M5 12h14'),
   stat: i('M5 20v-9M12 20V4M19 20v-6'), find: i('M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L20 20'),
+  home: i('M4 11l8-7 8 7v9H4z'), list: i('M5 6h14M5 12h14M5 18h9'),
   set: i('M4 8h9M19 8h1M4 16h1M11 16h9M16 5.5v5M8 13.5v5'), del: i('M9 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-7-7zM12 9.5l5 5M17 9.5l-5 5'),
 };
 

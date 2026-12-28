@@ -1,314 +1,568 @@
-import { CATS, catName, parse, guessCat, dayKey, MAX } from './parse.js';
-import { tally, jar, coin, icon, pack } from './art.js';
+import { parse, guess, dayKey, other, MAX } from './parse.js';
+import { STR } from './i18n.js';
+import { tally, jar, coin, icon, logo, pile } from './art.js';
+import { KEY, SKINS, COLORS, blank, clean, load, newId, isDate, runRecs, firstDue, nextMonth, sameMonth } from './store.js';
 
-/* ---------- dữ liệu ---------- */
-const KEY = 'sochi';
-const SKINS = {
-  vach: { name: 'Vạch', line: 'Gõ một câu là xong, mỗi ngày một vạch', bar: '#ffffff', art: () => tally() },
-  hu: { name: 'Hũ', line: 'Nhìn mực nước là biết còn bao nhiêu', bar: '#E3EEE8', art: () => jar(.5, '#103A30', '#1C6A55', 5) },
-  xu: { name: 'Xu', line: 'Nhóm nào tốn nhiều, đồng xu to ra', bar: '#ffffff', art: () => coin() },
-};
-const COIN = { an: ['#FFCB3D', '#35205E'], nha: ['#35205E', '#fff'], mua: ['#E4DCF5', '#35205E'], di: ['#B9A5E6', '#35205E'], khac: ['#FFE9AD', '#35205E'] };
-const blank = () => ({ v: 1, skin: null, budgets: Object.fromEntries(CATS.map(c => [c.id, 0])), expenses: [] });
-const isDate = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && dayKey(new Date(s + 'T00:00')) === s;
-const okAmount = n => Number.isInteger(n) && n >= 0 && n <= MAX;
-function clean(raw) {
-  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.expenses)) return null;
-  const s = blank();
-  if (Object.hasOwn(SKINS, raw.skin)) s.skin = raw.skin;
-  for (const c of CATS) if (okAmount(raw.budgets?.[c.id])) s.budgets[c.id] = raw.budgets[c.id];
-  s.expenses = raw.expenses.filter(e => e && okAmount(e.amount) && e.amount > 0 && isDate(e.date) && Object.hasOwn(s.budgets, e.cat))
-    .map((e, k) => ({ id: String(e.id || 'n' + k).replace(/[^\w-]/g, ''), amount: e.amount, cat: e.cat, note: String(e.note || '').slice(0, 120), date: e.date, at: +e.at || 0 }));
-  return s;
-}
-let S;
-try { S = clean(JSON.parse(localStorage.getItem(KEY))) || blank(); } catch { S = blank(); }
+// ---------- dữ liệu ----------
+let store; try { store = localStorage; } catch { store = { getItem: () => null, setItem() { throw 0; } }; }
+let S = load(store), L = STR.vi;
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
-  catch { toast('Không lưu được: trình duyệt đang chặn hoặc hết chỗ lưu.'); return false; }
+  try { store.setItem(KEY, JSON.stringify(S)); return true; } catch { toast(L.noSave); return false; }
 }
-
-/* ---------- tiện ích ---------- */
-const $ = s => document.querySelector(s);
-const root = $('#app');
-const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const fmt = n => String(Math.abs(n)).replace(/\B(?=(\d{3})+$)/g, '.');
-const vnd = n => fmt(n) + ' đ';
-const sum = l => l.reduce((a, e) => a + e.amount, 0);
-const today = () => dayKey(new Date());
-const thisMonth = () => today().slice(0, 7);
-const inMonth = m => S.expenses.filter(e => e.date.startsWith(m));
-const budget = () => CATS.reduce((a, c) => a + S.budgets[c.id], 0);
-const daysIn = m => new Date(+m.slice(0, 4), +m.slice(5), 0).getDate();
-const shift = (m, n) => dayKey(new Date(+m.slice(0, 4), +m.slice(5) - 1 + n, 1)).slice(0, 7);
-const monthName = m => 'Tháng ' + +m.slice(5) + (m.slice(0, 4) === thisMonth().slice(0, 4) ? '' : ' năm ' + m.slice(0, 4));
-function dayName(d) {
-  const t = new Date();
-  if (d === dayKey(t)) return 'Hôm nay';
-  if (d === dayKey(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1))) return 'Hôm qua';
-  return ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'][new Date(d + 'T00:00').getDay()] + ', ' + +d.slice(8) + '/' + +d.slice(5, 7);
-}
-const label = e => e.note || catName(e.cat);
-const daysLeft = () => daysIn(thisMonth()) - +today().slice(8);
-let toastTimer, undo;
-function toast(msg, onUndo) {
-  undo = onUndo;
-  const t = $('#toast');
-  t.innerHTML = '<span>' + esc(msg) + '</span>' + (onUndo ? '<button data-act="undo">Hoàn tác</button>' : '');
-  t.classList.add('on');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('on'), onUndo ? 6000 : 3000);
-}
-const go = h => { history.replaceState(history.state, '', h); render(); };
-const goHome = () => go('#/');
-
-/* ---------- phần dùng chung ---------- */
-const head = () => `<header class="top"><a class="month" href="#/history/${thisMonth()}">${monthName(thisMonth())}${icon.right}</a><a class="ib" href="#/settings" aria-label="Cài đặt">${icon.set}</a></header>`;
-const sub = title => `<header class="top"><button class="ib back" data-act="back" aria-label="Quay lại">${icon.left}</button><h1>${title}</h1></header>`;
-const row = e => `<a class="row" href="#/edit/${e.id}">${S.skin === 'xu' ? `<i style="background:${COIN[e.cat][0]}"></i>` : ''}<span>${esc(label(e))}</span><b>${fmt(e.amount)}</b></a>`;
-function groups(list) {
-  const by = {};
-  [...list].sort((a, b) => b.date.localeCompare(a.date) || b.at - a.at).forEach(e => (by[e.date] ||= []).push(e));
-  return Object.entries(by).map(([d, l]) => `<section><div class="day"><span>${dayName(d)}</span><span>${fmt(sum(l))}</span></div>${l.map(row).join('')}</section>`).join('');
-}
-function leftLine() {
-  if (!budget()) return '<a href="#/settings">Đặt ngân sách tháng</a>';
-  const left = budget() - sum(inMonth(thisMonth())), n = daysLeft();
-  if (left < 0) return 'Đã vượt ngân sách ' + vnd(left);
-  return 'Còn ' + vnd(left) + (n ? ' cho ' + n + ' ngày tới' : ' trong hôm nay');
-}
-
-/* ---------- trang chính ---------- */
-let lastLevel = null;
-const HOME = {
-  vach() {
-    const m = thisMonth(), list = inMonth(m), n = daysIn(m), t = +today().slice(8);
-    const per = Array(n + 1).fill(0); list.forEach(e => per[+e.date.slice(8)] += e.amount);
-    const max = Math.max(...per, 1), step = 336 / (n - 1), x = d => 3 + (d - 1) * step;
-    const bars = per.slice(1).map((v, k) => {
-      const d = k + 1, h = v ? Math.max(8, v / max * 122) : .1;
-      return `<path d="M${x(d).toFixed(1)} 128v-${h.toFixed(1)}" stroke-width="${d === t ? 5 : 3}" opacity="${d === t ? 1 : v ? .4 : .28}"/>`;
-    }).join('');
-    const p = x(t) / 342 * 100;
-    return `<main class="page pad-b">${head()}<div class="big">${vnd(sum(list))}</div><p class="soft">${leftLine()}</p>
-      <svg class="bars" viewBox="0 0 342 132" stroke="currentColor" stroke-linecap="round" role="img" aria-label="Chi tiêu từng ngày trong tháng">${bars}</svg>
-      <div class="axis"><span ${p < 18 ? 'hidden' : ''}>1</span><b style="left:${Math.min(92, Math.max(8, p))}%">Hôm nay</b><span class="end" ${p > 82 ? 'hidden' : ''}>${n}</span></div>
-      ${list.length ? groups(list) : '<p class="empty">Chưa có khoản nào tháng này. Gõ thử “phở 45k” ở ô bên dưới.</p>'}</main>
-      <a class="ask" href="#/add">Ghi khoản chi, ví dụ “phở 45k”</a>`;
-  },
-  hu() {
-    const list = inMonth(thisMonth()), B = budget(), left = B - sum(list), n = daysLeft();
-    const lv = B ? Math.max(0, left / B) : 0;
-    const body = dry => {
-      const jars = CATS.map(c => {
-        const b = S.budgets[c.id], l = b - sum(list.filter(e => e.cat === c.id));
-        const txt = B ? (l < 0 ? 'Vượt ' : '') + fmt(l) : fmt(l);
-        return `<a class="jr" ${dry ? `href="#/history/${thisMonth()}/${c.id}"` : ''}>${jar(b ? l / b : 0, 'currentColor', dry ? '#1C6A55' : '#9FD3BF')}<span>${c.name}</span><b>${txt}</b></a>`;
-      }).join('');
-      return `<div class="hu-body">${dry ? head() : head().replace(/href="[^"]*"/g, '')}<div class="jars">${jars}</div>
-        <div class="hu-left"><div>${!B ? 'Đã chi' : left < 0 ? 'Đã vượt' : 'Còn lại'}</div><strong style="--n:${vnd(left).length}">${vnd(left)}</strong></div>
-        <div class="hu-foot">${B ? (left > 0 && n ? `<p><span>Mỗi ngày tới</span><b>${vnd(Math.floor(left / n / 1000) * 1000)}</b></p>` : '') : `<p><a ${dry ? 'href="#/settings"' : ''}>Đặt ngân sách để đổ đầy hũ</a></p>`}<p><span>Hôm nay đã chi</span><b>${vnd(sum(list.filter(e => e.date === today())))}</b></p></div></div>`;
-    };
-    const from = lastLevel ?? lv; lastLevel = lv;
-    requestAnimationFrame(() => requestAnimationFrame(() => { const w = $('.water'); if (w) w.style.height = lv * 100 + '%'; }));
-    return `<main class="hu">${body(true)}<div class="water" style="height:${from * 100}%" aria-hidden="true">${body(false)}</div><a class="btn hu-btn" href="#/add">Ghi khoản chi</a></main>`;
-  },
-  xu() {
-    const list = inMonth(thisMonth()), td = list.filter(e => e.date === today());
-    const cs = CATS.map(c => ({ c, v: sum(list.filter(e => e.cat === c.id)) })).filter(x => x.v).sort((a, b) => b.v - a.v);
-    const pos = pack(cs.map(x => x.v), 342, 300);
-    const balls = cs.map(({ c, v }, k) => {
-      const p = pos[k];
-      return `<a class="ball" href="#/history/${thisMonth()}/${c.id}" aria-label="${c.name} ${vnd(v)}" style="left:${(p.x - p.r) / 3.42}%;top:${(p.y - p.r) / 3}%;width:${p.r * 2 / 3.42}%;height:${p.r * 2 / 3}%;background:${COIN[c.id][0]};color:${COIN[c.id][1]};font-size:${Math.max(11, Math.min(18, p.r / 5.6))}px"><span>${c.name}</span>${p.r > 40 ? `<b>${fmt(v)}</b>` : ''}</a>`;
-    }).join('');
-    return `<main class="page pad-b">${head()}<div class="big">${vnd(sum(list))}</div><p class="soft">${leftLine()}</p>
-      ${cs.length ? `<div class="balls">${balls}</div>` : '<div class="nocoin"><i></i><p>Chưa có khoản nào tháng này.<br>Bấm dấu cộng để thêm đồng xu đầu tiên.</p></div>'}
-      ${td.length ? groups(td) : cs.length ? '<p class="empty">Hôm nay chưa chi gì.</p>' : ''}</main>
-      <a class="fab" href="#/add" aria-label="Ghi khoản chi">${icon.plus}</a>`;
-  },
-};
-
-/* ---------- ghi / sửa ---------- */
-let D; // bản nháp
-function openDraft(id) {
-  const e = id && S.expenses.find(x => x.id === id);
-  if (id && !e) return false;
-  D = e ? { ...e, text: (e.note + ' ' + fmt(e.amount) + 'đ').trim(), catSet: true, dateSet: true } : { amount: 0, cat: 'an', note: '', date: today(), text: '', catSet: false, dateSet: false };
+// Sửa dữ liệu qua hàm này: không lưu được thì trả lại như cũ. undoable: hiện nút Hoàn tác.
+function change(fn, msg, undoable) {
+  const before = JSON.stringify(S);
+  fn();
+  if (!save()) { S = JSON.parse(before); return false; }
+  if (msg) toast(msg, undoable && (() => { S = JSON.parse(before); save(); render(); }));
   return true;
 }
-const dateField = () => `<label class="date"><span id="dname">${dayName(D.date)}</span><input type="date" id="date" value="${D.date}" max="${today()}" aria-label="Ngày chi"></label>`;
-const cats = () => `<div class="cats" role="group" aria-label="Nhóm chi">${CATS.map(c => {
-  const m = D.date.slice(0, 7), b = S.budgets[c.id];
-  const art = S.skin === 'hu' ? jar(b ? (b - sum(inMonth(m).filter(e => e.cat === c.id && e.id !== D.id))) / b : 0, 'currentColor', 'var(--lv)') : S.skin === 'xu' ? `<i style="background:${COIN[c.id][0]}"></i>` : '';
-  return `<button data-act="cat" data-id="${c.id}" aria-pressed="${D.cat === c.id}">${art}<span>${c.name}</span></button>`;
-}).join('')}</div>`;
-const keypad = () => `<div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'].map(k => `<button data-act="key" data-k="${k}">${k}</button>`).join('')}<button data-act="key" data-k="del" aria-label="Xoá một số">${icon.del}</button></div>`;
-function addView() {
-  const top = `<header class="top"><button class="ib back" data-act="back" aria-label="Đóng">${icon.close}</button>${D.id ? '<button class="txt" data-act="remove">Xoá khoản này</button>' : ''}</header>`;
-  const saveBtn = '<button class="btn" id="save" data-act="save"></button>';
-  if (S.skin === 'vach') return `<main class="page add">${top}
-    <textarea id="text" rows="2" maxlength="140" enterkeyhint="done" autocapitalize="off" autocomplete="off" placeholder="phở 45k" aria-label="Khoản chi">${esc(D.text)}</textarea>
-    <dl><dt>Số tiền</dt><dd id="famt"></dd><dt>Ngày</dt><dd>${dateField()}</dd><dt>Ghi chú</dt><dd id="fnote"></dd></dl>${cats()}${saveBtn}</main>`;
-  const note = `<input id="note" value="${esc(D.note)}" maxlength="120" placeholder="Thêm ghi chú" autocomplete="off" enterkeyhint="done" aria-label="Ghi chú">`;
-  if (S.skin === 'hu') return `<main class="page add fit">${top}<div class="amt" id="amt"></div>${note}${cats()}<div class="line"><span id="after"></span>${dateField()}</div><div class="grow"></div>${keypad()}${saveBtn}</main>`;
-  return `<main class="page add fit">${top}<div class="cbox"><i id="disc"></i><div class="amt" id="amt"></div>${note}</div>${cats()}<div class="line mid">${dateField()}</div><div class="grow"></div>${keypad()}${saveBtn}</main>`;
+const today = () => dayKey(new Date()), thisMonth = () => today().slice(0, 7);
+const cat = id => S.cats.find(c => c.id === id), sub = id => S.subs.find(b => b.id === id);
+const nameOf = x => x.name || L[x.id];
+const ofType = t => S.cats.filter(c => c.type === t), subsOf = id => S.subs.filter(b => b.cat === id);
+const inc = e => cat(e.cat).type === 'in';
+const sum = l => l.reduce((a, e) => a + e.amount, 0);
+const total = (l, t) => sum(l.filter(e => inc(e) === (t === 'in')));
+const net = l => total(l, 'in') - total(l, 'out');
+const have = () => S.start + net(S.items);
+const inMonth = m => S.items.filter(e => e.date.startsWith(m));
+const before = m => S.start + net(S.items.filter(e => e.date < m));
+const byNew = (a, b) => b.date.localeCompare(a.date) || b.at - a.at;
+const shift = (m, n) => dayKey(new Date(+m.slice(0, 4), +m.slice(5) - 1 + n, 1)).slice(0, 7);
+const daysIn = m => new Date(+m.slice(0, 4), +m.slice(5), 0).getDate();
+
+// ---------- chữ và số ----------
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const fmt = n => String(Math.abs(n)).replace(/\B(?=(\d{3})+$)/g, L.sep);
+const vnd = n => (n < 0 ? '−' : '') + fmt(n) + ' đ';
+const signed = n => (n < 0 ? '−' : n > 0 ? '+' : '') + fmt(n);
+const itemAmt = e => (inc(e) ? '+' : '') + fmt(e.amount);
+const monthName = m => L.month(+m.slice(5), m.slice(0, 4) === today().slice(0, 4) ? '' : m.slice(0, 4));
+function dayName(d) {
+  const t = new Date();
+  if (d === dayKey(t)) return L.today;
+  if (d === dayKey(new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1))) return L.yesterday;
+  return L.day(new Date(d + 'T00:00')) + (d.slice(0, 4) === today().slice(0, 4) ? '' : (L === STR.vi ? '/' : ' ') + d.slice(0, 4));
 }
+const catLabel = e => esc(nameOf(cat(e.cat)));
+const path = e => catLabel(e) + (e.sub ? ' › ' + esc(nameOf(sub(e.sub))) : '');
+const title = e => esc(e.note || nameOf(e.sub ? sub(e.sub) : cat(e.cat)));
+const big = (txt, cls = '') => `<div class="big ${cls}" style="--n:${txt.length}">${txt}</div>`;
+const on = c => c === '#35205E' ? '#fff' : '#35205E';
+const dot = c => S.skin === 'xu' ? `<i class="dot" style="background:${c}"></i>` : '';
+let toastTimer, undo;
+function toast(msg, onUndo) {
+  undo = onUndo || null;
+  const t = $('#toast');
+  t.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? `<button data-act="undo">${L.undo}</button>` : '');
+  t.hidePopover?.(); t.showPopover?.(); // nổi lên trên cả hộp thoại đang mở
+  t.classList.add('on'); clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), undo ? 6000 : 3000);
+}
+
+// ---------- phần dùng chung ----------
+const wideQ = matchMedia('(min-width:1100px)'), wide = () => wideQ.matches;
+const top = (t, right = '', ic = icon.left) => `<header class="top"><button class="ib back" data-act="back" aria-label="${ic === icon.left ? L.back : L.close}">${ic}</button><h1>${t}</h1>${right}</header>`;
+const btn = (label, act, cls = '', more = '') => `<button class="btn ${cls}" data-act="${act}" ${more}>${label}</button>`;
+const seg = (opts, cur, act) => `<div class="seg" role="group">${opts.map(([id, t]) => `<button data-act="${act}" data-id="${id}" aria-pressed="${id === cur}">${t}</button>`).join('')}</div>`;
+const typeSeg = d => seg([['out', L.out], ['in', L.in]], d.type, 'type');
+const chip = (label, pressed, act, id, c) => `<button class="chip" data-act="${act}" data-id="${id}" aria-pressed="${pressed}">${c && wide() ? dot(c) : ''}${label}</button>`;
+// Ô chọn: chữ hiện ra là của app, bấm vào thì mở bảng chọn sẵn có của máy.
+const pick = (id, label, text, options) => `<label class="kv pick"><span>${label}</span><b><em id="${id}-t">${text}</em>${icon.right}</b><select id="${id}" aria-label="${label}">${options}</select></label>`;
+const opt = (v, t, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${t}</option>`;
+const placeOpts = (type, cur, skip = () => false) => ofType(type).flatMap(c => [[c.id, esc(nameOf(c))], ...subsOf(c.id).map(b => [c.id + '/' + b.id, esc(nameOf(c)) + ' › ' + esc(nameOf(b))])]).filter(([v]) => !skip(v)).map(([v, t]) => opt(v, t, cur)).join('');
+const place = e => e.cat + (e.sub ? '/' + e.sub : '');
+const kv = (k, v, more = '') => `<div class="kv" ${more}><span>${k}</span><b>${v}</b></div>`;
+const row = e => `<a class="row" href="#/edit/${e.id}">${dot(cat(e.cat).color)}<span>${title(e)}</span><b class="${inc(e) ? 'in' : ''}">${itemAmt(e)}</b></a>`;
+function days(list) {
+  const by = new Map();
+  [...list].sort(byNew).forEach(e => by.set(e.date, [...(by.get(e.date) || []), e]));
+  return [...by];
+}
+const dayBlock = ([d, l]) => `<section><div class="day"><span>${dayName(d)}</span><span>${signed(net(l))}</span></div>${l.map(row).join('')}</section>`;
+// Vài ngày gần nhất, tối đa max khoản.
+function recent(max) {
+  const out = []; let n = 0;
+  for (const [d, l] of days(S.items)) { if (n >= max) break; out.push([d, l, l.slice(0, max - n)]); n += l.length; }
+  return out.map(([d, l, some]) => `<section><div class="day"><span>${dayName(d)}</span><span>${signed(net(l))}</span></div>${some.map(row).join('')}</section>`).join('');
+}
+const keypad = () => `<div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'].map(k => `<button data-act="key" data-k="${k}">${k}</button>`).join('')}<button data-act="key" data-k="del" aria-label="${L.del1}">${icon.del}</button></div>`;
+const monthHead = () => `<header class="top"><a class="month" href="#/history/${thisMonth()}">${monthName(thisMonth())}${icon.right}</a><span class="ics"><a class="ib" href="#/stats" aria-label="${L.stats}">${icon.stat}</a><a class="ib" href="#/settings" aria-label="${L.settings}">${icon.set}</a></span></header>`;
+const pair = (label, n) => `<div>${label}<b>${fmt(n)}</b></div>`;
+
+// ---------- trang chính ----------
+function bars(W, H, fs) {
+  const m = thisMonth(), n = daysIn(m), t = +today().slice(8), list = inMonth(m), up = Array(n + 1).fill(0), down = Array(n + 1).fill(0);
+  for (const e of list) (inc(e) ? up : down)[+e.date.slice(8)] += e.amount;
+  const max = Math.max(...down, 1), x = d => 3 + (d - 1) * (W - 6) / (n - 1), base = H - 4, k = W / 342;
+  let last = -99, marks = '', text = '';
+  for (let d = 1; d <= n; d++) {
+    const v = down[d], h = up[d] ? base - fs * 1.9 : v ? Math.max(6, v / max * (base - fs * 1.9) * .78) : .1, strong = up[d] || d === t;
+    marks += `<path d="M${x(d).toFixed(1)} ${base}v-${h.toFixed(1)}" stroke-width="${(strong && h > 1 ? 5 : 3) * Math.min(k, 1.5)}" opacity="${strong ? 1 : .4}"/>`;
+    if (up[d] && x(d) - last > fs * 3.6) { last = x(d); text += `<text x="${Math.min(W - fs * 1.8, Math.max(fs * 1.8, x(d)))}" y="${fs}" font-size="${fs}">+${L.short(up[d])}</text>`; }
+  }
+  const p = x(t) / W * 100;
+  return `<div class="bars"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${L.daily}"><g stroke="currentColor" stroke-linecap="round">${marks}</g><g fill="currentColor" font-weight="600" text-anchor="middle">${text}</g></svg>
+    <div class="axis"><span ${p < 14 ? 'hidden' : ''}>1</span><b style="left:${Math.min(92, Math.max(8, p))}%">${L.today}</b><span class="end" ${p > 84 ? 'hidden' : ''}>${n}</span></div></div>`;
+}
+function purse(R) {
+  const m = thisMonth(), list = inMonth(m), sp = spent(list), all = Math.max(before(m) + total(list, 'in'), sum(list.filter(e => !inc(e))), 1);
+  const at = pile(sp.map(x => x.v), all, R), k = R / 168;
+  const balls = sp.map(({ c, v }, n) => {
+    const { x, y, r } = at[n], q = 50 / R;
+    return `<a class="ball" href="#/history/${m}/${c.id}" aria-label="${esc(nameOf(c))} ${vnd(v)}" style="left:${(x - r + R) * q}%;top:${(y - r + R) * q}%;width:${2 * r * q}%;height:${2 * r * q}%;background:${c.color};color:${on(c.color)};font-size:max(10px,${r > 50 * k ? 4.46 : 3.42}cqw)">${r > 21 * k ? `<span>${esc(nameOf(c))}</span>` : ''}${r > 33 * k ? `<b>${fmt(v)}</b>` : ''}</a>`;
+  }).join('');
+  const h = vnd(have());
+  return `<div class="purse ${sp.length ? '' : 'bare'}"><p>${L.have}<b style="--n:${h.length}">${h}</b></p>${balls}</div>`;
+}
+const spent = list => ofType('out').map(c => ({ c, v: sum(list.filter(e => e.cat === c.id)) })).filter(x => x.v).sort((a, b) => b.v - a.v);
+let level = null; // mực nước lần trước, để nước dâng hoặc rút từ đó
+function water() {
+  const m = thisMonth(), list = inMonth(m), prev = before(m), all = prev + total(list, 'in'), h = have();
+  const raw = all > 0 ? Math.max(0, h / all) : 0, lv = raw > .9 ? 1 : raw, W = wide(); // gần đầy thì coi như đầy, để mép nước không cắt ngang chữ
+  const body = wet => {
+    const dead = html => wet ? html.replace(/ href="[^"]*"/g, '') : html;
+    const head = W ? `<div class="mth">${monthName(m)}</div>` : monthHead();
+    const facts = W ? `<div class="pairs">${pair(L.inM, total(list, 'in'))}${pair(L.outM, total(list, 'out'))}${pair(L.prev, prev)}</div>` : kv(L.inM, vnd(total(list, 'in'))) + kv(L.outM, vnd(total(list, 'out'))) + kv(L.prev, vnd(prev));
+    const room = Math.max(1, Math.floor((innerHeight - 570) / 40));
+    return dead(`<div class="hu-body">${head}<div class="hu-top"><span class="soft">${L.have}</span>${big(vnd(h))}</div><div class="hu-mid">${S.items.length || h ? facts + `<div class="two">${recent(W ? 10 : room)}</div>` : `<div class="hu-empty">${jar(0)}<p>${L.emptyH}</p></div>`}</div>${W ? '' : `<div class="hu-btns"><a class="btn ${S.items.length || h ? '' : 'pri'}" href="#/add/in">${L.addIn}</a><a class="btn" href="#/add/out">${L.addOut}</a></div>`}</div>`);
+  };
+  const from = level ?? lv; level = lv;
+  requestAnimationFrame(() => requestAnimationFrame(() => { const w = $('.water'); if (w) w.style.height = lv * 100 + '%'; }));
+  return `<main class="hu">${body(false)}<div class="water" style="height:${from * 100}%" aria-hidden="true">${body(true)}</div></main>`;
+}
+function homeView() {
+  if (S.skin === 'hu') return water();
+  const m = thisMonth(), list = inMonth(m), W = wide(), none = !S.items.length;
+  const head = W ? `<div class="mth">${monthName(m)}</div>` : monthHead();
+  const facts = `<div class="pairs">${pair(L.in, total(list, 'in'))}${pair(L.out, total(list, 'out'))}${W ? pair(L.prev, before(m)) : ''}</div>`;
+  const rest = none ? `<p class="empty mid">${S.skin === 'xu' ? L.emptyX : L.emptyV}</p>` : `<div class="two">${recent(W ? 12 : 8)}</div>${W ? '' : `<a class="txt" href="#/history/${m}">${L.seeAll}</a>`}`;
+  if (S.skin === 'vach') return `<main class="page pad-b">${head}${big(vnd(have()))}<div class="soft">${L.have}</div>${none && !W ? '' : facts}${W ? bars(752, 260, 14) : bars(342, 168, 13)}${rest}</main>${W ? '' : `<a class="ask" href="#/add">${L.ask}</a>`}`;
+  return `<main class="page pad-b">${head}<div class="xu-top">${purse(W ? 236 : 168)}${none && !W ? '' : facts}</div>${rest}</main>${W ? '' : `<a class="fab" href="#/add" aria-label="${L.addAny}">${icon.plus}</a>`}`;
+}
+
+// ---------- bản nháp: khoản mới, khoản đang sửa, khoản lặp lại ----------
+let D;
+const newDraft = (type = 'out') => ({ kind: 'item', type, amount: 0, note: '', cat: ofType(type)[0].id, sub: '', date: today(), text: '', rep: false });
+function openItem(id) {
+  const e = S.items.find(x => x.id === id);
+  if (e) D = { kind: 'item', type: cat(e.cat).type, catSet: true, dateSet: true, text: '', ...e, rep: S.recs.some(r => r.id === e.rec) };
+  return !!e;
+}
+function openRec(id) {
+  const r = S.recs.find(x => x.id === id);
+  if (r) D = { kind: 'rec', type: cat(r.cat).type, catSet: true, ...r };
+  else if (id === 'new') D = { ...newDraft('in'), kind: 'rec', day: +today().slice(8) };
+  return !!r || id === 'new';
+}
+const catsBox = () => {
+  const list = ofType(D.type), subs = subsOf(D.cat);
+  const coins = S.skin === 'xu' && !wide();
+  const a = coins ? `<div class="coins ${list.length === 5 ? 'five' : ''}">${list.map(c => `<button data-act="cat" data-id="${c.id}" aria-pressed="${c.id === D.cat}"><i style="background:${c.color}"></i><span>${esc(nameOf(c))}</span></button>`).join('')}</div>`
+    : `<div class="chips">${list.map(c => chip(esc(nameOf(c)), c.id === D.cat, 'cat', c.id, c.color)).join('')}</div>`;
+  return a + (subs.length ? `<div class="hint">${L.subOpt}</div><div class="subs">${subs.map(b => `<button data-act="sub" data-id="${b.id}" aria-pressed="${b.id === D.sub}">${esc(nameOf(b))}</button>`).join('')}</div>` : '');
+};
+const dateKv = () => `<label class="kv pick"><span>${L.date}</span><b><em id="date-t"></em></b><input type="date" id="date" max="${today()}" aria-label="${L.date}"></label>`;
+const repKv = () => `<button class="kv rep" data-act="rep" role="switch" id="rep"><span>${L.repeat}</span><i></i></button>`;
+const amountIn = () => `<input id="amount" class="amt" inputmode="numeric" autocomplete="off" aria-label="${L.amount}" placeholder="0 đ">`;
+const noteIn = () => `<input id="note" maxlength="120" placeholder="${L.addNote}" autocomplete="off" enterkeyhint="done" aria-label="${L.note}" value="${esc(D.note)}">`;
+const saveBtn = () => btn('', 'commit', '', 'id="save"');
+const lineIn = () => `<textarea id="text" rows="1" maxlength="140" enterkeyhint="done" autocapitalize="off" autocomplete="off" placeholder="${L.ph}" aria-label="${L.addAny}">${esc(D.text)}</textarea>`;
+const lineFacts = () => `<div class="kv"><span>${L.amount}</span><b id="famt"></b></div>${dateKv()}<div class="kv"><span>${L.note}</span><b id="fnote"></b></div>`;
+function addView() {
+  if (S.skin === 'vach') return `<main class="page add">${top('', '', icon.close)}${lineIn()}${typeSeg(D)}<div class="facts">${lineFacts()}<div id="repbox">${repKv()}</div></div><div id="cats"></div>${saveBtn()}<p class="soft mid">${L.hint}</p></main>`;
+  const head = `<header class="top"><button class="ib back" data-act="back" aria-label="${L.close}">${icon.close}</button>${typeSeg(D)}<span class="ib"></span></header>`;
+  const foot = `<div class="grow"></div>${keypad()}${saveBtn()}`;
+  if (S.skin === 'hu') return `<main class="page add fit">${head}<div class="amt" id="amt"></div>${noteIn()}<div id="cats"></div><label class="kv pick left"><em id="date-t"></em><b id="after"></b><input type="date" id="date" max="${today()}" aria-label="${L.date}"></label><div id="repbox">${repKv()}</div>${foot}</main>`;
+  return `<main class="page add fit">${head}${disc(true)}<div id="cats"></div><label class="kv pick only"><em id="date-t"></em><input type="date" id="date" max="${today()}" aria-label="${L.date}"></label><div id="repbox">${repKv()}</div>${foot}</main>`;
+}
+const disc = pad => `<div class="cbox"><i id="disc"></i>${pad ? '<div class="amt" id="amt"></div>' : amountIn()}${noteIn()}</div>`;
+const editView = () => `<main class="page fit">${top('', `<button class="txt" data-act="remove">${L.del}</button>`, icon.close)}${typeSeg(D)}${amountIn()}
+  ${pick('place', L.cat, '', '')}${dateKv()}<label class="kv"><span>${L.note}</span><input id="note" class="r" maxlength="120" placeholder="${L.none}" autocomplete="off" enterkeyhint="done" value="${esc(D.note)}"></label>${repKv()}<div class="grow"></div>${saveBtn()}</main>`;
+const recForm = () => `${typeSeg(D)}${amountIn()}${pick('place', L.cat, '', '')}${pick('day', L.recDay, '', Array.from({ length: 31 }, (_, k) => opt(String(k + 1), L.dayN(k + 1), String(D.day))).join(''))}<label class="kv"><span>${L.note}</span><input id="note" class="r" maxlength="120" placeholder="${L.none}" autocomplete="off" enterkeyhint="done" value="${esc(D.note)}"></label><div class="grow"></div>${saveBtn()}`;
+const recView = () => `<main class="page fit">${top(D.id ? L.editRec : L.addRec, D.id ? `<button class="txt" data-act="recDel">${L.delShort}</button>` : '')}${recForm()}</main>`;
+// Cột phải trên PC: ghi khoản mới hoặc sửa khoản đang chọn.
+function side() {
+  const line = S.skin === 'vach' && !D.id;
+  return `<aside><header class="top"><h2>${D.id ? L.editItem : L.newItem}</h2>${D.id ? `<button class="txt" data-act="remove">${L.delShort}</button>` : ''}</header>
+    ${line ? lineIn() : ''}${typeSeg(D)}${line ? `<div>${lineFacts()}</div>` : (S.skin === 'xu' && !D.id ? disc() : amountIn() + noteIn()) + dateKv()}<div id="cats"></div>${repKv()}${saveBtn()}${D.id ? '' : `<p class="hint mid">${L.enter}</p>`}</aside>`;
+}
+const amtText = () => (D.type === 'in' && D.amount ? '+' : '') + fmt(D.amount);
 function paint() {
-  document.querySelectorAll('.cats button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === D.cat));
-  $('#dname').textContent = dayName(D.date);
-  const b = $('#save'); b.disabled = !D.amount;
-  b.textContent = D.id ? 'Lưu thay đổi' : D.amount ? 'Ghi ' + vnd(D.amount) : 'Nhập số tiền để ghi';
-  if (S.skin === 'vach') { $('#famt').textContent = D.amount ? vnd(D.amount) : 'Chưa có'; $('#fnote').textContent = D.note || 'Không có'; $('#date').value = D.date; return; }
-  const a = $('#amt'); a.textContent = S.skin === 'hu' ? vnd(D.amount) : fmt(D.amount); a.style.setProperty('--n', a.textContent.length);
-  if (S.skin === 'xu') { $('#disc').style.transform = 'scale(' + (D.amount ? Math.min(1, .7 + Math.max(0, Math.log10(D.amount / 5000)) * .13) : .66) + ')'; return; }
-  const bud = S.budgets[D.cat], l = bud - sum(inMonth(D.date.slice(0, 7)).filter(e => e.cat === D.cat && e.id !== D.id)) - D.amount;
-  $('#after').textContent = bud ? (l < 0 ? 'Hũ này sẽ vượt ' : 'Hũ này sẽ còn ') + vnd(l) : 'Hũ này chưa có ngân sách';
+  if (!$('#save')) return;
+  const set = (id, t) => { const el = $(id); if (el) el.textContent = t; };
+  const act = document.activeElement, keep = act?.closest?.('#cats') ? act.dataset : null;
+  if ($('#cats')) { $('#cats').innerHTML = catsBox(); if (keep) $(`#cats [data-act="${keep.act}"][data-id="${keep.id}"]`)?.focus(); }
+  $$('.seg [data-act=type]').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === D.type));
+  if ($('#place')) { $('#place').innerHTML = placeOpts(D.type, place(D)); $('#place-t').innerHTML = path(D); }
+  if ($('#day')) set('#day-t', L.dayN(D.day));
+  if ($('#date')) { set('#date-t', dayName(D.date)); $('#date').value = D.date; }
+  if ($('#rep')) $('#rep').setAttribute('aria-checked', !!D.rep);
+  if ($('#repbox')) $('#repbox').hidden = D.type !== 'in' && !D.rep;
+  set('#famt', D.amount ? amtText() + ' đ' : L.noAmt); set('#fnote', D.note || L.none);
+  const xu = $('.cbox'), a = $('#amt');
+  if (a) { a.textContent = amtText() + (xu ? '' : ' đ'); a.style.setProperty('--n', a.textContent.length); }
+  const inp = $('#amount');
+  if (inp) { const v = D.amount ? amtText() + (xu ? '' : ' đ') : ''; if (inp.value !== v) inp.value = v; inp.style.setProperty('--n', Math.max(4, v.length)); }
+  if (xu) {
+    const c = cat(D.cat).color; xu.style.color = on(c); xu.classList.toggle('bigger', D.type === 'in');
+    $('#disc').style.cssText = `background:${c};transform:scale(${D.amount ? Math.min(1, .84 + Math.max(0, Math.log10(D.amount / 5000)) * .06) : .8})`;
+  }
+  if ($('#after')) {
+    const old = S.items.find(e => e.id === D.id), h = have() - (old ? net([old]) : 0) + (D.type === 'in' ? 1 : -1) * D.amount;
+    set('#after', h < 0 ? L.jarNeg(fmt(h)) : (D.type === 'in' ? L.jarHas : L.jarLeft)(fmt(h)));
+  }
+  const s = $('#save'); s.disabled = !D.amount;
+  s.textContent = !D.amount ? L.needAmt : D.id || D.kind === 'rec' ? L.save : L.saveNew(D.type === 'in', vnd(D.amount));
+}
+function setType(t) {
+  D.type = t; D.typeSet = true;
+  if (cat(D.cat).type !== t) { const g = guess(D.note, S, S.items, t); D.cat = g.hit ? g.cat : ofType(t)[0].id; D.sub = g.hit ? g.sub : ''; D.catSet = false; }
 }
 function reparse() {
-  const p = parse(D.text, new Date(), S.expenses.filter(e => e.id !== D.id));
+  const p = parse(D.text, S, S.items);
   D.amount = p.amount; D.note = p.note;
-  if (!D.catSet) D.cat = p.cat;
+  if (D.typeSet && p.type !== D.type) Object.assign(p, guess(p.note, S, S.items, D.type));
+  if (!D.catSet) { D.type = p.type; D.cat = p.cat; D.sub = p.sub; }
   if (!D.dateSet) D.date = p.date;
+}
+function noteGuess() {
+  if (D.catSet || !D.note.trim()) return;
+  const g = guess(D.note, S, S.items, D.typeSet || D.kind === 'rec' ? D.type : undefined);
+  if (g.hit) { D.type = g.type; D.cat = g.cat; D.sub = g.sub; }
 }
 function commit() {
   if (!D.amount) return;
-  const e = { id: D.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6), amount: D.amount, cat: D.cat, note: D.note.trim(), date: D.date, at: D.at || Date.now() };
-  const before = S.expenses;
-  S.expenses = D.id ? before.map(x => x.id === e.id ? e : x) : [...before, e];
-  if (!save()) { S.expenses = before; return; }
+  const base = { amount: D.amount, cat: D.cat, sub: D.sub, note: D.note.trim() };
+  if (D.kind === 'rec') {
+    const ok = change(() => {
+      const old = S.recs.find(r => r.id === D.id);
+      if (old) { let next = old.next; if (old.day !== D.day) { next = sameMonth(old.next, D.day); if (next < today()) next = nextMonth(next, D.day); } Object.assign(old, base, { day: D.day, next }); }
+      else S.recs.push({ id: newId(), ...base, day: D.day, next: firstDue(D.day, today()) });
+      runRecs(S, today());
+    }, L.recSaved);
+    if (ok) leave(); return;
+  }
+  const was = D.id, day = +D.date.slice(8);
+  const ok = change(() => {
+    const old = S.items.find(e => e.id === D.id), e = old || { id: newId(), at: Date.now() };
+    Object.assign(e, base, { date: D.date });
+    if (!old) S.items.push(e);
+    const rec = S.recs.find(r => r.id === e.rec);
+    if (D.rep && !rec) { e.rec = newId(); S.recs.push({ id: e.rec, ...base, day, next: nextMonth(D.date, day) }); runRecs(S, today()); }
+    if (!D.rep && rec) { S.recs = S.recs.filter(r => r !== rec); delete e.rec; }
+  }, was ? L.saved : L.added(D.type === 'in', vnd(D.amount), nameOf(cat(D.cat))));
+  if (!ok) return;
   navigator.storage?.persist?.();
-  const edited = !!D.id; leave();
-  toast(edited ? 'Đã lưu thay đổi' : 'Đã ghi ' + vnd(e.amount) + ' vào ' + catName(e.cat));
+  const m = D.date.slice(0, 7);
+  if (!wide()) leave();
+  else if (was) go('#/history/' + (H.m || m)); else { D = newDraft(); render(); focusLine(); }
+}
+const focusLine = () => { const t = $('#text') || (wide() && $('#amount')); if (t) { t.focus(); t.setSelectionRange?.(t.value.length, t.value.length); } };
+
+// ---------- sổ giao dịch ----------
+const H = { m: '', f: '', q: '', open: false };
+function found() {
+  const q = H.q.trim().toLowerCase(), hit = e => !H.f || H.f === cat(e.cat).type || H.f === e.cat;
+  if (q) return S.items.filter(e => hit(e) && (title(e) + ' ' + path(e) + ' ' + esc(e.note) + ' ' + e.amount).toLowerCase().includes(esc(q))).sort(byNew);
+  return inMonth(H.m).filter(hit).sort(byNew);
+}
+const histTo = (m, f) => '#/history/' + m + (f ? '/' + f : '');
+const monthNav = (n, ic, label) => `<button class="ib" data-act="go" data-to="${histTo(shift(H.m, n), H.f)}" aria-label="${label}" ${n > 0 && H.m >= thisMonth() ? 'disabled' : ''}>${ic}</button>`;
+function histChips() {
+  const has = new Set(inMonth(H.m).map(e => e.cat)), one = (f, t) => `<button class="chip" data-act="go" data-to="${histTo(H.m, f)}" aria-pressed="${f === H.f}">${t}</button>`;
+  return `<div class="chips scroll">${one('', L.all)}${one('in', L.in)}${one('out', L.out)}${S.cats.filter(c => has.has(c.id) || c.id === H.f).map(c => one(c.id, esc(nameOf(c)))).join('')}</div>`;
+}
+const searchIn = () => `<label class="search">${icon.find}<input id="q" type="search" value="${esc(H.q)}" placeholder="${L.searchPh}" aria-label="${L.searchPh}" autocomplete="off" enterkeyhint="search"></label>`;
+function histBody() {
+  const l = found(), sel = D?.id, sums = `${L.in} <b>${fmt(total(l, 'in'))}</b>`, sums2 = `${L.out} <b>${fmt(total(l, 'out'))}</b>`;
+  if (!wide()) return `<div class="pairs">${pair(L.in, total(l, 'in'))}${pair(L.out, total(l, 'out'))}</div>${l.length ? days(l).map(dayBlock).join('') : `<p class="empty">${L.nothing}</p>`}`;
+  return `<div class="sums"><span>${sums}</span><span>${sums2}</span></div>${l.length ? `<table><thead><tr><th scope="col">${L.date}</th><th scope="col">${L.note}</th><th scope="col">${L.cat}</th><th scope="col">${L.amount}</th></tr></thead><tbody>${l.map(e => `<tr data-act="open" data-id="${e.id}" class="${e.id === sel ? 'sel' : ''}"><td>${dayName(e.date)}</td><th scope="row"><a href="#/edit/${e.id}">${title(e)}</a></th><td><span>${dot(cat(e.cat).color)}${path(e)}</span></td><td class="${inc(e) ? 'in' : ''}">${itemAmt(e)}</td></tr>`).join('')}</tbody></table>` : `<p class="empty">${L.nothing}</p>`}`;
+}
+function histView() {
+  if (wide()) return `<main class="page"><div class="bar"><div class="mnav">${monthNav(-1, icon.left, L.prevM)}<h1>${L.histOf(monthName(H.m))}</h1>${monthNav(1, icon.right, L.nextM)}</div>${searchIn()}</div>${histChips()}<div id="hist">${histBody()}</div></main>`;
+  return `<main class="page">${top(L.history, `<button class="ib" data-act="find" aria-label="${L.search}" aria-expanded="${H.open}">${icon.find}</button>`)}${H.open ? searchIn() : `<div class="mnav">${monthNav(-1, icon.left, L.prevM)}<b>${monthName(H.m)}</b>${monthNav(1, icon.right, L.nextM)}</div>`}${histChips()}<div id="hist">${histBody()}</div></main>`;
 }
 
-/* ---------- lịch sử, cài đặt, mở đầu ---------- */
-function historyView(m, cat) {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m || '')) m = thisMonth();
-  if (!CATS.some(c => c.id === cat)) cat = '';
-  const list = inMonth(m).filter(e => !cat || e.cat === cat);
-  const chip = (id, name) => `<button data-act="go" data-to="#/history/${m}${id ? '/' + id : ''}" aria-pressed="${id === cat}">${name}</button>`;
-  const nav = (n, ic, t, off) => `<button class="ib" data-act="go" data-to="#/history/${shift(m, n)}${cat ? '/' + cat : ''}" aria-label="${t}" ${off ? 'disabled' : ''}>${ic}</button>`;
-  return `<main class="page">${sub('Các khoản chi')}<div class="mnav">${nav(-1, icon.left, 'Tháng trước')}<b>${monthName(m)}</b>${nav(1, icon.right, 'Tháng sau', m >= thisMonth())}</div>
-    <div class="chips">${chip('', 'Tất cả')}${CATS.map(c => chip(c.id, c.name)).join('')}</div>
-    <div class="total"><span>Đã chi</span><b>${vnd(sum(list))}</b></div>${list.length ? groups(list) : '<p class="empty">Không có khoản nào.</p>'}</main>`;
+// ---------- thống kê ----------
+const ST = { range: '6', m: '', cat: '' };
+const meter = (label, v, max, color, cls = '') => `<div class="meter ${cls}"><div><span>${label}</span><b>${fmt(v)}</b></div><i><i style="width:${v / max * 100}%;${S.skin === 'xu' ? 'background:' + color : ''}"></i></i></div>`;
+function chart() {
+  const now = thisMonth(), ms = ST.range === '6' ? [5, 4, 3, 2, 1, 0].map(n => shift(now, -n)) : Array.from({ length: +now.slice(5) }, (_, k) => now.slice(0, 5) + String(k + 1).padStart(2, '0'));
+  const W = wide(), rows = ms.map(m => { const l = inMonth(m); return { m, i: total(l, 'in'), o: total(l, 'out') }; }), max = Math.max(...rows.map(r => Math.max(r.i, r.o)), 1);
+  const size = Math.min(W ? 150 : 54, (W ? 900 : 342) / ms.length - (W ? 6 : 3)), tall = W ? 246 : 130, thick = Math.min(W ? 18 : 7, size / 4);
+  const col = r => {
+    const kept = r.i ? Math.max(0, (r.i - r.o) / r.i) : 0;
+    const art = S.skin === 'vach' ? `<span class="twin" style="height:${tall}px;gap:${thick * .85}px"><i style="width:${thick}px;height:${r.i ? Math.max(thick, r.i / max * tall) : 2}px"></i><i class="o" style="width:${thick}px;height:${r.o ? Math.max(thick, r.o / max * tall) : 2}px"></i></span>`
+      : S.skin === 'hu' ? `<span class="jar" style="width:${size}px">${jar(kept)}</span><b>${r.i ? Math.round(kept * 100) + '%' : '–'}</b>`
+      : `<span class="orb" style="height:${size}px;width:${size}px"><i style="width:${Math.sqrt(r.i / max) * 100}%;height:${Math.sqrt(r.i / max) * 100}%"></i><i class="o" style="width:${Math.sqrt(r.o / max) * 100}%;height:${Math.sqrt(r.o / max) * 100}%;${r.o > r.i ? 'z-index:0' : ''}"></i></span>`;
+    return `<button data-act="mon" data-id="${r.m}" aria-pressed="${r.m === ST.m}" aria-label="${monthName(r.m)}: ${L.in} ${fmt(r.i)}, ${L.out} ${fmt(r.o)}">${art}<span>${W ? L.month(+r.m.slice(5)) : L.monShort(+r.m.slice(5))}</span></button>`;
+  };
+  return `<div class="chart">${rows.map(col).join('')}</div>${S.skin === 'hu' ? `<p class="soft">${L.kept}</p>` : `<p class="legend"><i></i>${L.in}<i class="o"></i>${L.out}</p>`}`;
 }
+function subRows(id, m, cls) {
+  const l = inMonth(m).filter(e => e.cat === id), c = cat(id);
+  const r = [...subsOf(id).map(b => [nameOf(b), sum(l.filter(e => e.sub === b.id))]), [L.noSub, sum(l.filter(e => !e.sub))]].filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+  return r.map(([t, v]) => meter(esc(t), v, Math.max(...r.map(x => x[1])), c.color, cls)).join('');
+}
+function statsView() {
+  const m = ST.m, l = inMonth(m), W = wide(), out = spent(l), inn = ofType('in').map(c => ({ c, v: sum(l.filter(e => e.cat === c.id)) })).filter(x => x.v).sort((a, b) => b.v - a.v);
+  const range = `<div class="chips">${chip(L.m6, ST.range === '6', 'range', '6')}${chip(L.yr, ST.range === 'y', 'range', 'y')}</div>`;
+  const split = out.filter(x => subsOf(x.c.id).length), cur = split.find(x => x.c.id === ST.cat) || split[0];
+  const line = ({ c, v }) => {
+    const has = subsOf(c.id).length, t = esc(nameOf(c));
+    if (c.type === 'in' || !has) return meter(t, v, (c.type === 'in' ? inn : out)[0].v, c.color);
+    return W ? `<button class="mlink ${c === cur?.c ? 'cur' : ''}" data-act="split" data-id="${c.id}">${meter(t, v, out[0].v, c.color)}</button>` : `<a class="mlink" href="#/stat/${c.id}">${meter(t + icon.right, v, out[0].v, c.color)}</a>`;
+  };
+  const mn = monthName(m), no = `<p class="soft">${L.nodata}</p>`;
+  return `<main class="page">${W ? `<div class="bar"><h1>${L.stats}</h1>${range}</div>` : top(L.stats) + range}${chart()}<div class="cols"><div><h2>${L.where(mn)}</h2>${out.map(line).join('') || no}</div><div><h2>${L.from(mn)}</h2>${inn.map(line).join('') || no}${W && cur ? `<h2>${L.made(esc(nameOf(cur.c)))}</h2>${subRows(cur.c.id, m, 'mini')}` : ''}</div></div></main>`;
+}
+function statView(id) {
+  const l = inMonth(ST.m).filter(e => e.cat === id).sort(byNew);
+  return `<main class="page">${top(esc(nameOf(cat(id))))}${big(vnd(sum(l)), 'mdm')}<p class="soft low">${L.spentIn(monthName(ST.m))}</p>${subRows(id, ST.m, 'fat')}${l.length ? `<div class="day">${L.recent}</div>` : ''}${l.slice(0, 20).map(e => `<a class="row two-line" href="#/edit/${e.id}"><span>${title(e)}<small>${dayName(e.date)}${e.sub ? ', ' + esc(nameOf(sub(e.sub))) : ''}</small></span><b>${fmt(e.amount)}</b></a>`).join('')}</main>`;
+}
+
+// ---------- khoản lặp lại, nhóm ----------
+const recRow = r => `<a class="row two-line" href="#/rec/${r.id}">${dot(cat(r.cat).color)}<span>${title(r)}<small>${L.dayN(r.day)}</small></span><b class="${inc(r) ? 'in' : ''}">${itemAmt(r)}</b></a>`;
+function recsView() {
+  const part = (t, h) => { const l = S.recs.filter(r => inc(r) === (t === 'in')).sort((a, b) => a.day - b.day); return l.length ? `<div class="day"><span>${h}</span><span>${signed((t === 'in' ? 1 : -1) * sum(l))}</span></div>${l.map(recRow).join('')}` : ''; };
+  return `<main class="page fit">${top(L.recs)}<p class="soft">${S.recs.length ? L.recsD : L.recEmpty}</p>${part('in', L.inEach)}${part('out', L.outEach)}<div class="grow"></div><a class="btn" href="#/rec/new">${L.addRec}</a></main>`;
+}
+const catRow = c => { const b = subsOf(c.id); return `<a class="row cat ${b.length ? 'two-line' : ''}" href="#/cat/${c.id}">${dot(c.color)}<span>${esc(nameOf(c))}${b.length ? `<small>${b.map(x => esc(nameOf(x))).join(' · ')}</small>` : ''}</span>${icon.right}</a>`; };
+const catsView = t => `<main class="page fit">${top(L.catsT)}${seg([['out', L.tabOut], ['in', L.tabIn]], t, 'cats')}${ofType(t).map(catRow).join('')}<div class="grow"></div><a class="btn" href="#/cat/new/${t}">${t === 'in' ? L.addInCat : L.addOutCat}</a></main>`;
+let C; // nhóm đang sửa: {key, kind: 'cat' | 'sub', id, type, cat, name, color}
+function openCat(kind, id, extra) {
+  const key = [kind, id, extra].join('/'); if (C?.key === key) return true;
+  const x = id === 'new' ? null : kind === 'cat' ? cat(id) : sub(id);
+  if (!x && id !== 'new') return false;
+  if (!x && (kind === 'cat' ? extra !== 'in' && extra !== 'out' : cat(extra)?.type !== 'out')) return false;
+  const free = COLORS.find(c => !S.cats.some(k => k.type === extra && k.color === c)) || COLORS[S.cats.length % COLORS.length];
+  C = x ? { ...x, key, kind, name: nameOf(x) } : { key, kind, id: '', name: '', type: extra, cat: extra, color: free };
+  return true;
+}
+const usedBy = x => [...S.items, ...S.recs].filter(e => e[C.kind] === x);
+function catForm() {
+  const isCat = C.kind === 'cat', fixed = isCat && C.id && C.id === other(C.type);
+  const del = C.id && !fixed ? `<button class="txt" data-act="catDel">${isCat ? L.delCat : L.delShort}</button>` : '';
+  const head = isCat ? (C.id ? L.editCat : C.type === 'in' ? L.addInCat : L.addOutCat) : C.id ? L.editSub : L.addSub;
+  const colors = isCat && S.skin === 'xu' ? `<div class="lab">${L.color}</div><div class="swatch">${COLORS.map(c => `<button data-act="color" data-id="${c}" aria-label="${c}" aria-pressed="${c === C.color}" style="background:${c}"></button>`).join('')}</div>` : '';
+  const kids = isCat && C.id && C.type === 'out' ? `<h2>${L.subs}</h2>${subsOf(C.id).map(b => `<button class="row" data-act="toSub" data-to="#/sub/${b.id}"><span>${esc(nameOf(b))}</span><small>${L.nItem(S.items.filter(e => e.sub === b.id).length)}</small>${icon.right}</button>`).join('')}${btn(L.addSub, 'toSub', 'sec', `data-to="#/sub/new/${C.id}"`)}` : '';
+  const parent = isCat ? '' : pick('parent', L.parent, esc(nameOf(cat(C.cat))), ofType('out').map(c => opt(c.id, esc(nameOf(c)), C.cat)).join(''));
+  return `${top(head, del)}<label class="lab">${isCat ? L.catName : L.subName}<input id="cname" class="field" maxlength="40" autocomplete="off" enterkeyhint="done" value="${esc(C.name)}"></label>${colors}${parent}${kids}${C.id ? `<p class="soft gap">${fixed ? L.catKeep : L.follow}</p>` : ''}<div class="grow"></div>${btn(L.save, 'catSave', '', 'id="csave"')}`;
+}
+function catSave(quiet) {
+  const name = C.name.trim(); if (!name) return false;
+  const peers = C.kind === 'cat' ? ofType(C.type) : subsOf(C.cat);
+  if (peers.some(x => x.id !== C.id && nameOf(x).toLowerCase() === name.toLowerCase())) { toast(L.catDup); return false; }
+  return change(() => {
+    const x = C.id && (C.kind === 'cat' ? cat(C.id) : sub(C.id));
+    if (!x) {
+      if (C.kind === 'sub') S.subs.push({ id: newId(), cat: C.cat, name });
+      else { const at = S.cats.findIndex(c => c.id === other(C.type)); S.cats.splice(at < 0 ? S.cats.length : at, 0, { id: newId(), type: C.type, name, color: C.color }); }
+      return;
+    }
+    if (name !== nameOf(x)) x.name = name;
+    if (C.kind === 'cat') x.color = C.color;
+    else if (x.cat !== C.cat) { x.cat = C.cat; for (const e of [...S.items, ...S.recs]) if (e.sub === x.id) e.cat = C.cat; }
+  }, quiet ? '' : L.catSaved);
+}
+function catDel() {
+  const { kind, id, type } = C, used = usedBy(id), n = used.length, home = kind === 'cat' ? other(type) : sub(id).cat;
+  const skip = v => kind === 'cat' ? v.split('/')[0] === id : v.split('/')[1] === id;
+  const run = to => {
+    const [c, b = ''] = (to || home).split('/');
+    const ok = change(() => {
+      for (const e of [...S.items, ...S.recs]) if (e[kind] === id) { e.cat = c; e.sub = b; }
+      if (kind === 'cat') { S.cats = S.cats.filter(x => x.id !== id); S.subs = S.subs.filter(x => x.cat !== id); } else S.subs = S.subs.filter(x => x.id !== id);
+    }, L.catGone, true);
+    if (ok) leave();
+  };
+  ask({ title: L.askDel(C.name.trim() || nameOf(kind === 'cat' ? cat(id) : sub(id))), text: n ? L.askDelD(n) : L.askDel0, pick: n ? placeOpts(kind === 'cat' ? type : 'out', home, skip) : '', ok: n ? L.delMove(n) : L.delCat, no: L.keep }, run);
+}
+
+// ---------- hộp hỏi lại ----------
+let answer;
+function ask(o, fn) {
+  answer = fn;
+  const d = $('#ask');
+  d.innerHTML = `<h2>${esc(o.title)}</h2>${o.text ? `<p class="soft">${esc(o.text)}</p>` : ''}${o.pick ? pick('askTo', L.moveTo, '', o.pick) : ''}${btn(o.ok, 'yes')}<button class="txt" data-act="no">${o.no || L.cancel}</button>`;
+  if (o.pick) $('#askTo-t').textContent = $('#askTo').selectedOptions[0].textContent;
+  d.showModal();
+}
+
+// ---------- cài đặt, mở đầu ----------
 let installEvt;
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-function installBlock() {
-  if (standalone()) return '';
-  const how = installEvt ? '<button class="btn" data-act="install">Cài về máy</button>'
-    : '<p class="soft">' + (isIOS() ? 'Trong Safari, bấm nút Chia sẻ rồi chọn “Thêm vào MH chính”.' : 'Mở menu của trình duyệt rồi chọn “Cài đặt ứng dụng” hoặc “Thêm vào màn hình chính”.') + '</p>';
-  return '<h2>Cài về máy</h2><p class="soft">Có icon riêng, mở được khi không có mạng. Icon theo giao diện đang chọn.</p>' + how;
+const skinArt = { vach: () => tally('#1D2F8F'), hu: () => jar(.6, '#103A30', '#1C6A55'), xu: () => coin() };
+const skins = () => `<div class="skins">${SKINS.map(k => `<button data-act="skin" data-id="${k}" aria-pressed="${S.skin === k}">${skinArt[k]()}<span>${L[k]}</span></button>`).join('')}</div>`;
+const langPick = () => pick('lang', L.lang, L === STR.vi ? 'Tiếng Việt' : 'English', opt('vi', 'Tiếng Việt', L === STR.vi ? 'vi' : '') + opt('en', 'English', L === STR.en ? 'en' : ''));
+const dataPart = () => `<h2>${L.data}</h2><p class="soft">${L.dataD}</p><button class="li" data-act="backup">${L.backup}</button><label class="li">${L.restore}<input type="file" id="restore" accept="application/json,.json"></label><button class="li" data-act="csv">${L.csv}</button><button class="li" data-act="wipe">${L.wipe}</button>`;
+const link = (to, k, v) => `<a class="kv" href="${to}"><span>${k}</span><b>${v}</b></a>`;
+function settingsView() {
+  const install = standalone() ? '' : btn(L.install, 'install', wide() ? 'sec' : '');
+  if (wide()) return `<main class="page"><h1>${L.settings}</h1><div class="cols three"><div><h2>${L.mode}</h2>${skins()}${langPick()}${link('#/money', L.startMoney, vnd(S.start))}${dataPart()}${install}</div>
+    <div><h2>${L.recs}</h2>${S.recs.length ? '' : `<p class="soft">${L.recEmpty}</p>`}${[...S.recs].sort((a, b) => inc(b) - inc(a) || a.day - b.day).map(recRow).join('')}<a class="btn sec" href="#/rec/new">${L.addRec}</a></div>
+    <div><h2>${L.catsOut}</h2>${ofType('out').map(catRow).join('')}<a class="btn sec" href="#/cat/new/out">${L.addOutCat}</a><h2>${L.catsIn}</h2>${ofType('in').map(catRow).join('')}<a class="btn sec" href="#/cat/new/in">${L.addInCat}</a></div></div></main>`;
+  return `<main class="page">${top(L.settings)}<h2>${L.mode}</h2>${skins()}<h2>${L.book}</h2>${link('#/money', L.startMoney, vnd(S.start))}${link('#/recs', L.recs, L.nRec(S.recs.length))}${link('#/cats/out', L.cats, L.nCat(S.cats.length))}${langPick()}${dataPart()}${install}</main>`;
 }
-const money = (id, v, l) => `<label class="money"><span>${l}</span><input inputmode="numeric" data-b="${id}" value="${v ? fmt(v) : ''}" placeholder="0" maxlength="11" autocomplete="off"></label>`;
-const settingsView = () => `<main class="page">${sub('Cài đặt')}
-  <h2>Giao diện</h2><div class="skins">${Object.entries(SKINS).map(([k, s]) => `<button data-act="skin" data-id="${k}" aria-pressed="${S.skin === k}">${s.art()}<span>${s.name}</span></button>`).join('')}</div>
-  <h2>Ngân sách mỗi tháng</h2>${CATS.map(c => money(c.id, S.budgets[c.id], c.name)).join('')}<div class="money sum"><span>Tổng</span><b id="btotal">${vnd(budget())}</b></div>
-  <div id="install">${installBlock()}</div>
-  <h2>Dữ liệu</h2><p class="soft">Các khoản chi chỉ nằm trên máy này. Xoá dữ liệu trình duyệt là mất, nên thỉnh thoảng hãy sao lưu.</p>
-  <button class="li" data-act="backup">Tải bản sao lưu</button><button class="li" data-act="csv">Tải bảng tính (CSV)</button>
-  <label class="li">Khôi phục từ bản sao lưu<input type="file" id="restore" accept="application/json,.json"></label>
-  <button class="li" data-act="wipe">Xoá toàn bộ khoản chi</button></main>`;
-const welcomeView = () => `<main class="welcome"><h1>Chọn kiểu ghi chi tiêu</h1><p>Đổi lại lúc nào cũng được, dữ liệu giữ nguyên.</p>${Object.entries(SKINS).map(([k, s]) => `<button class="w-${k}" data-act="pick" data-id="${k}"><span><b>${s.name}</b>${s.line}</span>${k === 'xu' ? coin('#FFCB3D', '#35205E', '#B9A5E6') : s.art()}</button>`).join('')}</main>`;
-const startView = () => `<main class="page start"><div class="mark">${SKINS[S.skin].art()}</div><h1>Mỗi tháng bạn định chi bao nhiêu?</h1><p class="soft">App tự chia cho 5 nhóm, bạn chỉnh lại trong Cài đặt.</p>
-  <input id="total" inputmode="numeric" placeholder="0" maxlength="11" autocomplete="off" aria-label="Ngân sách tháng">
-  <div class="chips">${[5, 10, 15, 20].map(n => `<button data-act="preset" data-n="${n}000000">${n} triệu</button>`).join('')}</div><div class="grow"></div>
-  <button class="btn" data-act="begin">Bắt đầu</button><button class="txt" data-act="later">Để sau</button></main>`;
+const welcomeView = () => `<main class="welcome"><div class="brand">${logo}<span>Cash Crush</span></div><h1>${L.pick}</h1><p>${L.pickD}</p><div>${SKINS.map(k => `<button class="w-${k}" data-act="skin" data-id="${k}"><span><b>${L[k]}</b>${L[k + 'D']}</span>${k === 'xu' ? coin('#FFCB3D', '#35205E', '#B9A5E6') : skinArt[k]()}</button>`).join('')}</div></main>`;
+let M = 0; // số đang nhập ở màn tiền ban đầu
+const moneyView = first => `<main class="page fit start">${first ? `<div class="mark">${skinArt[S.skin]()}</div><h1>${L.startQ}</h1>` : top(L.startMoney)}<p class="soft">${L.startD}</p><div class="amt" id="mny"></div><div class="grow"></div>${keypad()}${btn(first ? L.begin : L.save, first ? 'begin' : 'setStart')}${first ? `<button class="txt" data-act="later">${L.later}</button>` : ''}</main>`;
+function paintMoney() { const t = vnd(M); $('#mny').textContent = t; $('#mny').style.setProperty('--n', t.length); }
 
-/* ---------- điều hướng ---------- */
-let depth = history.state?.d ?? 0;
-const leave = () => { if (depth > 0) history.back(); else goHome(); };
+// ---------- điều hướng ----------
+let depth = history.state?.d ?? 0, shown = null;
+const go = h => { history.replaceState(history.state, '', h); render(); };
+const push = h => { depth++; history.pushState({ d: depth }, '', h); render(); };
+const leave = () => { C = null; if (depth > 0) history.back(); else go(/^#\/(rec|cat|sub|money)/.test(location.hash) ? '#/settings' : '#/'); };
 function dress() {
-  const k = S.skin || 'hu';
-  document.documentElement.dataset.skin = S.skin || 'none';
-  $('#manifest').href = 'manifest-' + k + '.json'; $('#touch').href = 'icons/' + k + '-180.png'; $('#fav').href = 'icons/' + k + '-192.png';
-  $('meta[name=theme-color]').content = S.skin ? SKINS[k].bar : '#ffffff';
+  L = STR[S.lang || ((navigator.language || 'vi').toLowerCase().startsWith('vi') ? 'vi' : 'en')];
+  const r = document.documentElement; r.lang = L === STR.vi ? 'vi' : 'en'; r.dataset.skin = S.skin || 'none'; r.dataset.wide = wide() ? '1' : '';
+  $('meta[name=theme-color]').content = S.skin === 'hu' ? '#E3EEE8' : '#ffffff';
+}
+function shell(cur, main, right = '') {
+  const nav = [['home', '#/', icon.home], ['history', '#/history', icon.list], ['stats', '#/stats', icon.stat], ['settings', '#/settings', icon.set]];
+  return `<div class="shell"><nav><div class="brand">${logo}<span>Cash Crush</span></div>${nav.map(([k, to, ic]) => `<a href="${to}" ${k === cur ? 'aria-current="page"' : ''}>${ic}${L[k]}</a>`).join('')}${skins()}</nav>${main}${right}</div>`;
 }
 function render() {
-  const [, page, a, b] = location.hash.split('/');
   dress();
-  if (!S.skin) { root.innerHTML = welcomeView(); return; }
-  if (page === 'add' || page === 'edit') {
-    if (!openDraft(page === 'edit' ? a : null)) return goHome();
-    root.innerHTML = addView(); paint();
-    if (S.skin === 'vach') { const t = $('#text'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
-  } else root.innerHTML = page === 'history' ? historyView(a, b) : page === 'settings' ? settingsView() : page === 'start' ? startView() : HOME[S.skin]();
-  scrollTo(0, 0);
+  const root = $('#app'), form = $('#form'), W = wide(); let [, page = '', a = '', b = ''] = location.hash.split('/');
+  const put = html => { root.innerHTML = html; };
+  if (form.open) form.close();
+  if ($('#ask').open) $('#ask').close();
+  const fresh = shown !== location.hash; shown = location.hash;
+  if (!S.skin) { put(welcomeView()); return scrollTo(0, 0); }
+  if (!S.asked) { M = 0; put(moneyView(true)); paintMoney(); return scrollTo(0, 0); }
+  if (page !== 'cat' && page !== 'sub') C = null;
+  if ((page === 'edit' && !openItem(a)) || (page === 'rec' && !openRec(a)) || (page === 'cat' && !openCat('cat', a, b)) || (page === 'sub' && !openCat('sub', a, b)) || (page === 'stat' && (!cat(a) || !subsOf(a).length))) return go('#/');
+  if (page === 'history') { H.m = /^\d{4}-(0[1-9]|1[0-2])$/.test(a) ? a : thisMonth(); H.f = b === 'in' || b === 'out' || cat(b) ? b : ''; if (fresh && !W && !H.open) H.q = ''; }
+  else if (page !== 'edit') { H.q = ''; H.open = false; }
+  if (page === 'stats' && !ST.m) ST.m = thisMonth(); if (page === 'stat') { ST.m ||= thisMonth(); ST.cat = a; }
+  if (W) {
+    if (page === 'edit') { H.m ||= D.date.slice(0, 7); put(shell('history', histView(), side())); }
+    else if (page === 'history') { D = newDraft(); put(shell('history', histView(), side())); }
+    else if (page === 'stats' || page === 'stat') put(shell('stats', statsView()));
+    else if (['settings', 'recs', 'cats', 'rec', 'cat', 'sub', 'money'].includes(page)) {
+      put(shell('settings', settingsView()));
+      const f = page === 'rec' ? recView() : page === 'cat' || page === 'sub' ? `<main class="page fit">${catForm()}</main>` : page === 'money' ? moneyView(false) : '';
+      if (f) { form.innerHTML = f; form.showModal(); }
+    } else { D = newDraft(page === 'add' && a === 'in' ? 'in' : 'out'); put(shell('home', homeView(), side())); if (fresh) focusLine(); }
+  } else if (page === 'add') { D = newDraft(a === 'in' ? 'in' : 'out'); put(addView()); focusLine(); }
+  else if (page === 'edit') put(editView());
+  else if (page === 'rec') put(recView());
+  else if (page === 'cat' || page === 'sub') put(`<main class="page fit">${catForm()}</main>`);
+  else if (page === 'money') put(moneyView(false));
+  else put(page === 'history' ? histView() : page === 'stats' ? statsView() : page === 'stat' ? statView(a) : page === 'recs' ? recsView() : page === 'cats' ? catsView(a === 'in' ? 'in' : 'out') : page === 'settings' ? settingsView() : homeView());
+  paint();
+  if (page === 'money') { M = Math.max(0, S.start); paintMoney(); }
+  if (fresh) scrollTo(0, 0);
 }
 addEventListener('popstate', () => { depth = history.state?.d ?? 0; render(); });
-document.addEventListener('click', ev => {
-  const a = ev.target.closest('a[href^="#/"]');
-  if (a) { ev.preventDefault(); depth++; history.pushState({ d: depth }, '', a.getAttribute('href')); render(); return; }
-  const el = ev.target.closest('[data-act]'); if (el) ACT[el.dataset.act]?.(el);
-});
+wideQ.addEventListener('change', render);
 
-function download(name, type, text) {
-  const u = URL.createObjectURL(new Blob([text], { type })), l = document.createElement('a');
+// ---------- thao tác ----------
+function download(name, type, body) {
+  const u = URL.createObjectURL(new Blob([body], { type })), l = document.createElement('a');
   l.href = u; l.download = name; l.click(); setTimeout(() => URL.revokeObjectURL(u), 5000);
 }
+const typed = (v, k) => { const n = k === 'del' ? Math.floor(v / 10) : +(String(v) + k); return n <= MAX ? n : v; };
 const ACT = {
-  back: leave, save: commit,
+  back: leave, commit, catSave: () => { if (catSave()) leave(); }, catDel,
   undo() { const f = undo; $('#toast').classList.remove('on'); undo = null; f?.(); },
-  go: el => go(el.dataset.to),
-  pick(el) { S.skin = el.dataset.id; save(); go(budget() || S.expenses.length ? '#/' : '#/start'); },
-  skin(el) { S.skin = el.dataset.id; save(); const y = scrollY; render(); scrollTo(0, y); },
-  cat(el) { D.cat = el.dataset.id; D.catSet = true; paint(); },
-  key(el) {
-    const k = el.dataset.k, v = k === 'del' ? Math.floor(D.amount / 10) : +(String(D.amount) + k);
-    if (v <= MAX) D.amount = v; paint();
-  },
-  remove() {
-    const before = S.expenses, id = D.id; S.expenses = before.filter(e => e.id !== id);
-    if (!save()) { S.expenses = before; return; }
-    leave(); toast('Đã xoá khoản chi', () => { S.expenses = before; save(); render(); });
-  },
-  preset(el) { $('#total').value = fmt(+el.dataset.n); },
-  begin() {
-    const t = +$('#total').value.replace(/\D/g, ''); if (!t) return $('#total').focus();
-    let rest = t; for (const [id, p] of [['an', .42], ['di', .16], ['nha', .16], ['mua', .16]]) rest -= S.budgets[id] = Math.floor(t * p / 1000) * 1000;
-    S.budgets.khac = rest; save(); goHome();
-  },
-  later: goHome,
-  async install() { const e = installEvt; installEvt = null; await e?.prompt(); if ($('#install')) $('#install').innerHTML = installBlock(); },
-  backup() { download('so-chi-' + today() + '.json', 'application/json', JSON.stringify(S, null, 1)); },
+  go: el => go(el.dataset.to), open: el => (wide() ? go : push)('#/edit/' + el.dataset.id),
+  yes() { const f = answer, v = $('#askTo')?.value; $('#ask').close(); f?.(v); }, no() { $('#ask').close(); },
+  skin(el) { const y = scrollY; change(() => { S.skin = el.dataset.id; }); render(); scrollTo(0, y); },
+  type(el) { setType(el.dataset.id); paint(); },
+  cat(el) { if (D.cat !== el.dataset.id) { D.cat = el.dataset.id; D.sub = ''; } D.catSet = true; paint(); },
+  sub(el) { D.sub = D.sub === el.dataset.id ? '' : el.dataset.id; D.catSet = true; paint(); },
+  rep() { D.rep = !D.rep; paint(); },
+  key(el) { if ($('#mny')) { M = typed(M, el.dataset.k); paintMoney(); } else { D.amount = typed(D.amount, el.dataset.k); paint(); } },
+  begin() { change(() => { S.start = M - net(S.items); S.asked = true; }); go('#/'); }, later() { change(() => { S.asked = true; }); go('#/'); },
+  setStart() { if (change(() => { S.start = M; }, L.saved)) leave(); },
+  remove() { const id = D.id, m = H.m; if (!change(() => { S.items = S.items.filter(e => e.id !== id); }, L.removed, true)) return; if (wide()) go('#/history/' + m); else leave(); },
+  recDel() { const id = D.id; if (change(() => { S.recs = S.recs.filter(r => r.id !== id); }, L.recGone, true)) leave(); },
+  find() { H.open = !H.open; H.q = ''; render(); if (H.open) $('#q').focus(); },
+  range(el) { ST.range = el.dataset.id; ST.m = thisMonth(); render(); }, mon(el) { ST.m = el.dataset.id; render(); }, split(el) { ST.cat = el.dataset.id; render(); },
+  cats: el => go('#/cats/' + el.dataset.id),
+  color(el) { C.color = el.dataset.id; $$('.swatch button').forEach(b => b.setAttribute('aria-pressed', b === el)); },
+  toSub(el) { const x = cat(C.id); if ((C.name.trim() !== nameOf(x) || C.color !== x.color) && !catSave(true)) return; push(el.dataset.to); },
+  async install() { const e = installEvt; installEvt = null; if (e) return e.prompt(); ask({ title: L.install, text: L.installD + ' ' + (isIOS() ? L.iosHow : L.andHow), ok: L.close, no: L.cancel }, () => {}); $('#ask .txt').remove(); },
+  backup() { download('cash-crush-' + today() + '.json', 'application/json', JSON.stringify(S, null, 1)); },
   csv() {
-    const q = s => '"' + String(s).replace(/^[=+@-]/, "'$&").replace(/"/g, '""') + '"';
-    download('so-chi-' + today() + '.csv', 'text/csv', String.fromCharCode(65279) + 'Ngày,Nhóm,Ghi chú,Số tiền\r\n' + [...S.expenses].sort((a, b) => a.date.localeCompare(b.date)).map(e => [e.date, q(catName(e.cat)), q(e.note), e.amount].join(',')).join('\r\n'));
+    const q = s => '"' + String(s).replace(/^[=+@\-\t\r]/, c => "'" + c).replace(/"/g, '""') + '"';
+    const rows = [...S.items].sort((a, b) => a.date.localeCompare(b.date) || a.at - b.at).map(e => [e.date, inc(e) ? L.in : L.out, q(nameOf(cat(e.cat))), q(e.sub ? nameOf(sub(e.sub)) : ''), q(e.note), e.amount].join(','));
+    download('cash-crush-' + today() + '.csv', 'text/csv', String.fromCharCode(65279) + [L.csvHead.join(','), ...rows].join('\r\n'));
   },
   wipe() {
-    if (!S.expenses.length) return toast('Chưa có khoản nào để xoá');
-    if (!confirm('Xoá toàn bộ ' + S.expenses.length + ' khoản chi trên máy này?')) return;
-    const before = S.expenses; S.expenses = []; save(); render(); toast('Đã xoá toàn bộ', () => { S.expenses = before; save(); render(); });
+    if (!S.items.length && !S.recs.length) return toast(L.noWipe);
+    ask({ title: L.wipe, text: L.askWipe(S.items.length), ok: L.wipe }, () => { change(() => { S.items = []; S.recs = []; }, L.wiped, true); render(); });
   },
 };
-document.addEventListener('input', ev => {
-  const t = ev.target;
-  if (t.id === 'text') { if (t.value.includes('\n')) t.value = t.value.replace(/\n/g, ' '); D.text = t.value; reparse(); paint(); }
-  else if (t.id === 'note') { D.note = t.value; if (!D.catSet && D.note.trim()) { D.cat = guessCat(D.note, S.expenses); paint(); } }
-  else if (t.id === 'date') { if (isDate(t.value) && t.value <= today()) { D.date = t.value; D.dateSet = true; paint(); } }
-  else if (t.id === 'total' || t.dataset.b) {
-    const n = +t.value.replace(/\D/g, ''); t.value = n ? fmt(n) : '';
-    if (t.dataset.b) { S.budgets[t.dataset.b] = Math.min(n, MAX); save(); $('#btotal').textContent = vnd(budget()); }
-  }
+document.addEventListener('click', ev => {
+  if (ev.target.id === 'ask') return ev.target.close();
+  if (ev.target.id === 'form') return leave();
+  const a = ev.target.closest('a[href^="#/"]');
+  if (a) { ev.preventDefault(); const h = a.getAttribute('href'); if (wide() && /^#\/(edit)?/.exec(h) && (a.closest('nav') || a.closest('table'))) go(h); else push(h); return; }
+  const el = ev.target.closest('[data-act]'); if (el && !el.disabled) ACT[el.dataset.act]?.(el);
 });
+// Ô số tiền: luôn hiện dạng 65.000 đ, giữ con trỏ đúng chỗ, gõ "65k" thành 65.000.
+function amountTyped(t, ev) {
+  const raw = t.value, digits = s => s.replace(/\D/g, '');
+  let n = digits(raw), right = digits(raw.slice(t.selectionStart)).length;
+  if (/k/i.test(ev.data || '')) n += '000';
+  if (ev.inputType === 'deleteContentBackward' && +n === D.amount && n) n = n.slice(0, -1);
+  if (+n <= MAX) D.amount = +n;
+  paint();
+  let p = t.value.length; while (p > 0 && digits(t.value.slice(p)).length < right) p--;
+  while (p > 0 && !/\d/.test(t.value[p - 1])) p--;
+  t.setSelectionRange(p, p);
+}
+document.addEventListener('input', ev => {
+  const t = ev.target, v = t.value;
+  if (t.id === 'text') { if (v.includes('\n')) t.value = v.replace(/\n/g, ' '); D.text = t.value; reparse(); paint(); }
+  else if (t.id === 'amount') amountTyped(t, ev);
+  else if (t.id === 'note') { D.note = v; noteGuess(); paint(); }
+  else if (t.id === 'date') { if (isDate(v) && v <= today()) { D.date = v; D.dateSet = true; } paint(); }
+  else if (t.id === 'place') { [D.cat, D.sub = ''] = v.split('/'); D.catSet = true; paint(); }
+  else if (t.id === 'day') { D.day = +v; paint(); }
+  else if (t.id === 'q') { H.q = v; $('#hist').innerHTML = histBody(); }
+  else if (t.id === 'cname') { C.name = v; $('#csave').disabled = !v.trim(); }
+  else if (t.id === 'parent') { C.cat = v; $('#parent-t').textContent = nameOf(cat(v)); }
+  else if (t.id === 'askTo') $('#askTo-t').textContent = t.selectedOptions[0].textContent;
+  else if (t.id === 'lang') { change(() => { S.lang = v; }); render(); }
+});
+document.addEventListener('focusin', ev => { if (ev.target.id === 'date') ev.target.showPicker && ev.target.matches(':active') && ev.target.showPicker(); });
 document.addEventListener('keydown', ev => {
-  if (ev.key !== 'Enter' || ev.isComposing) return;
-  if (ev.target.id === 'text') { ev.preventDefault(); commit(); } else if (ev.target.id === 'note') ev.target.blur(); else if (ev.target.id === 'total') ACT.begin();
+  const t = ev.target;
+  if (ev.isComposing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === 'Enter' && ['text', 'amount', 'note', 'cname'].includes(t.id)) {
+    ev.preventDefault();
+    if (t.id === 'cname') ACT.catSave(); else if (t.id === 'note' && !wide()) t.blur(); else commit();
+  } else if ($('.keys') && !/INPUT|SELECT|TEXTAREA/.test(t.tagName) && !$('#ask').open) {
+    if (/^\d$/.test(ev.key)) ACT.key({ dataset: { k: ev.key } }); else if (ev.key === 'Backspace') { ev.preventDefault(); ACT.key({ dataset: { k: 'del' } }); }
+    else if (ev.key === 'Enter' && t.tagName !== 'BUTTON') $('.btn[data-act=commit],.btn[data-act=begin],.btn[data-act=setStart]')?.click();
+  }
 });
 document.addEventListener('change', async ev => {
   if (ev.target.id !== 'restore') return;
   let n = null; try { n = clean(JSON.parse(await ev.target.files[0].text())); } catch {}
   ev.target.value = '';
-  if (!n) return toast('File này không phải bản sao lưu của app.');
-  if (!confirm('Thay ' + S.expenses.length + ' khoản hiện có bằng ' + n.expenses.length + ' khoản trong bản sao lưu?')) return;
-  const before = S; S = { ...n, skin: n.skin || S.skin }; if (!save()) { S = before; return; }
-  render(); toast('Đã khôi phục', () => { S = before; save(); render(); });
+  if (!n) return toast(L.badFile);
+  ask({ title: L.restore, text: L.askRestore(S.items.length, n.items.length), ok: L.restore }, () => { change(() => { S = { ...n, skin: n.skin || S.skin, asked: true }; runRecs(S, today()); }, L.restored, true); render(); });
 });
-const busy = () => /add|edit/.test(location.hash);
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if ($('#install')) $('#install').innerHTML = installBlock(); });
-addEventListener('storage', e => { if (e.key === KEY) { try { S = clean(JSON.parse(e.newValue)) || blank(); } catch { return; } if (!busy()) render(); } });
+$('#form').addEventListener('cancel', ev => { ev.preventDefault(); leave(); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+
+// ---------- khởi động ----------
+const busy = () => $('#form').open || $('#ask').open || (/^#\/(add|edit|rec\/|cat\/|sub|money)/.test(location.hash) || wide()) && !!(D?.amount || D?.note || C);
+function catchUp() { let n = 0; if (S.recs.some(r => r.next <= today())) change(() => { n = runRecs(S, today()); }); return n; }
+addEventListener('storage', e => { if (e.key !== KEY) return; let n; try { n = clean(JSON.parse(e.newValue)); } catch {} S = n || blank(); if (!busy()) render(); });
 let seen = today();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && seen !== today()) { seen = today(); if (!busy()) render(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden || seen === today()) return; seen = today(); const n = catchUp(); if (!busy()) render(); if (n) toast(L.auto(n)); });
+const added = catchUp();
 render();
+if (added) toast(L.auto(added));
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
