@@ -28,7 +28,8 @@ export const other = type => type === 'in' ? 'thukhac' : 'khac';
 
 // book: {cats: [{id, type, name}], subs: [{id, cat, name}]}. type: chỉ đoán trong thu hoặc chi, bỏ trống thì đoán cả hai.
 // hit: có tìm thấy căn cứ để đoán hay không.
-export function guess(note, book, past = [], type) {
+// skip: những chữ không dùng để đoán.
+export function guess(note, book, past = [], type, skip) {
   const w = words(note), pool = new Map(book.cats.filter(c => !type || c.type === type).map(c => [c.id, c]));
   const none = { cat: other(type || 'out'), sub: '', type: type || 'out', hit: false };
   if (!w.trim()) return none;
@@ -40,7 +41,7 @@ export function guess(note, book, past = [], type) {
   for (const t of targets) for (let k of [...(WORDS[t.id] || '').split(','), ...(t.name ? [words(t.name).trim()] : [])]) {
     const strict = k[0] === '!'; if (strict) k = k.slice(1);
     const key = plain && !strict ? strip(k) : k;
-    if (!key || !w.includes(' ' + key + ' ')) continue;
+    if (!key || skip?.has(k) || !w.includes(' ' + key + ' ')) continue;
     const score = WEAK.has(k) ? .5 : key.length + (key === k ? .2 : 0) + (t.sub ? .1 : 0);
     if (score > top) { top = score; best = { cat: t.cat, sub: t.sub, type: pool.get(t.cat).type, hit: true }; }
   }

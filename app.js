@@ -1,4 +1,5 @@
 import { parse, guess, dayKey, other, MAX } from './parse.js';
+import { readBank } from './bank.js';
 import { STR } from './i18n.js';
 import { tally, jar, coin, icon, logo, pile } from './art.js';
 import { KEY, SKINS, COLORS, blank, clean, load, newId, isDate, runRecs, firstDue, nextMonth, sameMonth } from './store.js';
@@ -92,6 +93,47 @@ const keypad = () => `<div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8
 const monthHead = () => `<header class="top"><a class="month" href="#/history/${thisMonth()}">${monthName(thisMonth())}${icon.right}</a><span class="ics"><a class="ib" href="#/stats" aria-label="${L.stats}">${icon.stat}</a><a class="ib" href="#/settings" aria-label="${L.settings}">${icon.set}</a></span></header>`;
 const pair = (label, n) => `<div>${label}<b>${fmt(n)}</b></div>`;
 
+// ---------- thông báo ngân hàng ----------
+// Thanh nhắc trên trang chính khi có khoản chờ.
+const pend = () => S.wait.length ? `<a class="pend" href="#/wait"><span>${L.nWait(S.wait.length)}</span>${icon.right}</a>` : '';
+const waitAmt = e => (e.type === 'in' ? '+' : '') + fmt(e.amount);
+const waitName = e => esc(e.skip === 'card' || e.skip === 'atm' ? L.skipT[e.skip] : e.note || L[e.type]);
+const waitSub = e => dayName(e.date) + (e.time ? ' ' + e.time : '') + (e.how ? ', ' + L.how[e.how] : '');
+const waiting = () => {
+  const l = [...S.wait].sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
+  return { ask: l.filter(e => !e.skip && !e.cat), ready: l.filter(e => !e.skip && e.cat), skip: l.filter(e => e.skip) };
+};
+// Dòng trong màn Chờ xác nhận. to: bấm vào mở được khoản đó.
+const waitRow = (e, to = true) => {
+  const body = `${e.cat ? dot(cat(e.cat).color) : ''}<span>${waitName(e)}<small>${waitSub(e)}</small></span><b class="${e.type === 'in' ? 'in' : ''}">${waitAmt(e)}${e.cat ? `<small>${esc(nameOf(e.sub ? sub(e.sub) : cat(e.cat)))}</small>` : ''}</b>`;
+  return to ? `<a class="row two-line" href="#/wait/${e.id}">${body}${icon.right}</a>` : `<div class="row two-line">${body}</div>`;
+};
+const waitHead = (t, l) => `<div class="day"><span>${t}</span><span>${L.nItem(l.length)}</span></div>`;
+const skipRow = (e, b) => `<div class="row two-line"><span>${waitName(e)}<small>${waitAmt(e)}, ${L.why[e.skip]}</small></span>${b ? `<button class="chip" data-act="waitKeep" data-id="${e.id}">${L.keepIt}</button>` : ''}</div>`;
+function waitView() {
+  const { ask: a, ready, skip } = waiting(), W = wide(), n = ready.length;
+  const first = a[0] && `${waitRow(a[0], false)}<div class="chips">${ofType(a[0].type).map(c => `<button class="chip" data-act="waitCat" data-id="${a[0].id}" data-c="${c.id}">${W ? dot(c.color) : ''}${esc(nameOf(c))}</button>`).join('')}</div><p class="hint">${L.onceD}</p>`;
+  const list = !S.wait.length ? `<p class="empty">${L.waitNone}</p>` : (a.length ? waitHead(L.noCat, a) + first + a.slice(1).map(e => waitRow(e)).join('') : '') + (n ? waitHead(L.guessed, ready) + ready.map(e => waitRow(e)).join('') : '') + (skip.length ? waitHead(L.skipH, skip) + skip.map(e => skipRow(e, true)).join('') : '');
+  const foot = n ? btn(L.saveAll(n), 'waitSave') : skip.length ? btn(L.dropAll(skip.length), 'waitSave') : a.length ? `<button class="btn" disabled>${L.pickCat}</button>` : W ? '' : `<a class="btn" href="#/paste">${L.paste}</a>`;
+  return `<main class="page fit wait">${W ? `<h1>${L.waitT}</h1>` : top(L.waitT, S.wait.length ? `<a class="txt strong" href="#/paste">${L.paste}</a>` : '')}${list}<div class="grow"></div>${foot ? `<div class="stick">${foot}</div>` : ''}</main>`;
+}
+let B = { text: '', list: [], bad: 0, from: '' }; // nội dung đang dán, không lưu lại
+const bankDraft = (e, id = '') => ({ ...e, kind: 'item', bank: true, id: '', wait: id, typeSet: true, catSet: !!id && !!e.cat, dateSet: true, rep: false });
+function readPaste() { Object.assign(B, readBank(B.text, S)); D = B.list.length === 1 ? bankDraft(B.list[0]) : null; }
+function openWait(id) { const e = S.wait.find(x => x.id === id); if (e) D = bankDraft(e, id); return !!e; }
+const pasteIn = () => `<textarea id="bank" class="field paste" rows="4" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="${L.pastePh}" aria-label="${L.paste}">${esc(B.text)}</textarea>`;
+function bankBox() {
+  if (D?.bank) return `<h2>${D.wait ? '' : L.readT}</h2>${pick('btype', L.kind, '', opt('out', L.out) + opt('in', L.in))}<label class="kv"><span>${L.amount}</span><input id="amount" class="r" inputmode="numeric" autocomplete="off" placeholder="0 đ"></label><label class="kv"><span>${D.shop ? L.shop : L.content}</span><input id="note" class="r" maxlength="120" placeholder="${L.none}" autocomplete="off" enterkeyhint="done" value="${esc(D.note)}"></label>${dateKv()}<div class="lab">${L.cat}</div><div id="cats"></div><p class="hint ${D.skip ? 'warn' : ''}">${D.skip ? L.maybeSkip(L.why[D.skip]) : L.localD}</p><div class="grow"></div>${saveBtn()}`;
+  const l = B.list, note = B.bad && l.length ? `<p class="hint">${L.badN(B.bad)}</p>` : '';
+  if (l.length) return `${waitHead(L.readT, l)}${l.map(e => e.skip ? skipRow(e) : waitRow(e, false)).join('')}${note}<p class="hint">${L.localD}</p><div class="grow"></div>${btn(L.queue(l.length), 'queue')}`;
+  return `<p class="soft gap">${B.text.trim() ? L.noRead : L.pasteD}</p><p class="hint gap">${L.localD}</p>`;
+}
+const pasteView = () => `<main class="page add fit">${top(D?.wait ? L.waitOne : L.paste, D?.wait ? `<button class="txt" data-act="waitDrop">${L.drop}</button>` : '', icon.close)}${D?.wait ? '' : pasteIn()}<div id="bankbox">${bankBox()}</div></main>`;
+const pasteSide = () => `<aside class="add"><header class="top"><h2>${D?.wait ? L.waitOne : L.paste}</h2>${D?.wait ? `<button class="txt" data-act="waitDrop">${L.drop}</button>` : ''}</header>${D?.wait ? '' : pasteIn()}<div id="bankbox">${bankBox()}</div></aside>`;
+// Rời ô dán: điện thoại quay lại màn trước, PC ở lại màn Chờ xác nhận.
+const bankDone = () => { B.text = ''; if (wide()) go('#/wait'); else leave(); };
+const itemOf = (e, k = 0) => ({ id: newId() + k, at: e.time ? +new Date(e.date + 'T' + e.time) + k : Date.now() + k, amount: e.amount, cat: e.cat, sub: e.sub, note: e.note, date: e.date, from: e.from, sig: e.sig });
+
 // ---------- trang chính ----------
 function bars(W, H, fs) {
   const m = thisMonth(), n = daysIn(m), t = +today().slice(8), list = inMonth(m), up = Array(n + 1).fill(0), down = Array(n + 1).fill(0);
@@ -126,8 +168,8 @@ function water() {
     const dead = html => wet ? html.replace(/ href="[^"]*"/g, '') : html;
     const head = W ? `<div class="mth">${monthName(m)}</div>` : monthHead();
     const facts = W ? `<div class="pairs">${pair(L.inM, total(list, 'in'))}${pair(L.outM, total(list, 'out'))}${pair(L.prev, prev)}</div>` : kv(L.inM, vnd(total(list, 'in'))) + kv(L.outM, vnd(total(list, 'out'))) + kv(L.prev, vnd(prev));
-    const room = Math.max(1, Math.floor((innerHeight - 570) / 40));
-    return dead(`<div class="hu-body">${head}<div class="hu-top"><span class="soft">${L.have}</span>${big(vnd(h))}</div><div class="hu-mid">${S.items.length || h ? facts + `<div class="two">${recent(W ? 10 : room)}</div>` : `<div class="hu-empty">${jar(0)}<p>${L.emptyH}</p></div>`}</div>${W ? '' : `<div class="hu-btns"><a class="btn ${S.items.length || h ? '' : 'pri'}" href="#/add/in">${L.addIn}</a><a class="btn" href="#/add/out">${L.addOut}</a></div>`}</div>`);
+    const room = Math.max(1, Math.floor((innerHeight - 570 - (S.wait.length ? 62 : 0)) / 40));
+    return dead(`<div class="hu-body">${head}<div class="hu-top"><span class="soft">${L.have}</span>${big(vnd(h))}</div><div class="hu-mid">${S.items.length || h ? facts + pend() + `<div class="two">${recent(W ? 10 : room)}</div>` : `<div class="hu-empty">${jar(0)}<p>${L.emptyH}</p></div>` + pend()}</div>${W ? '' : `<div class="hu-btns"><a class="btn ${S.items.length || h ? '' : 'pri'}" href="#/add/in">${L.addIn}</a><a class="btn" href="#/add/out">${L.addOut}</a></div>`}</div>`);
   };
   const from = level ?? lv; level = lv;
   requestAnimationFrame(() => requestAnimationFrame(() => { const w = $('.water'); if (w) w.style.height = lv * 100 + '%'; }));
@@ -139,8 +181,8 @@ function homeView() {
   const head = W ? `<div class="mth">${monthName(m)}</div>` : monthHead();
   const facts = `<div class="pairs">${pair(L.in, total(list, 'in'))}${pair(L.out, total(list, 'out'))}${W ? pair(L.prev, before(m)) : ''}</div>`;
   const rest = none ? `<p class="empty mid">${S.skin === 'xu' ? L.emptyX : L.emptyV}</p>` : `<div class="two">${recent(W ? 12 : 8)}</div>${W ? '' : `<a class="txt" href="#/history/${m}">${L.seeAll}</a>`}`;
-  if (S.skin === 'vach') return `<main class="page pad-b">${head}${big(vnd(have()))}<div class="soft">${L.have}</div>${none && !W ? '' : facts}${W ? bars(752, 260, 14) : bars(342, 168, 13)}${rest}</main>${W ? '' : `<a class="ask" href="#/add">${L.ask}</a>`}`;
-  return `<main class="page pad-b">${head}<div class="xu-top">${purse(W ? 236 : 168)}${none && !W ? '' : facts}</div>${rest}</main>${W ? '' : `<a class="fab" href="#/add" aria-label="${L.addAny}">${icon.plus}</a>`}`;
+  if (S.skin === 'vach') return `<main class="page pad-b">${head}${big(vnd(have()))}<div class="soft">${L.have}</div>${none && !W ? '' : facts}${W ? bars(752, 260, 14) : bars(342, 168, 13)}${pend()}${rest}</main>${W ? '' : `<a class="ask" href="#/add">${L.ask}</a>`}`;
+  return `<main class="page pad-b">${head}<div class="xu-top">${purse(W ? 236 : 168)}${none && !W ? '' : facts}</div>${pend()}${rest}</main>${W ? '' : `<a class="fab" href="#/add" aria-label="${L.addAny}">${icon.plus}</a>`}`;
 }
 
 // ---------- bản nháp: khoản mới, khoản đang sửa, khoản lặp lại ----------
@@ -159,7 +201,7 @@ function openRec(id) {
 }
 const catsBox = () => {
   const list = ofType(D.type), subs = subsOf(D.cat);
-  const coins = S.skin === 'xu' && !wide();
+  const coins = S.skin === 'xu' && !wide() && !D.bank;
   const a = coins ? `<div class="coins ${list.length === 5 ? 'five' : ''}">${list.map(c => `<button data-act="cat" data-id="${c.id}" aria-pressed="${c.id === D.cat}"><i style="background:${c.color}"></i><span>${esc(nameOf(c))}</span></button>`).join('')}</div>`
     : `<div class="chips">${list.map(c => chip(esc(nameOf(c)), c.id === D.cat, 'cat', c.id, c.color)).join('')}</div>`;
   return a + (subs.length ? `<div class="hint">${L.subOpt}</div><div class="subs">${subs.map(b => `<button data-act="sub" data-id="${b.id}" aria-pressed="${b.id === D.sub}">${esc(nameOf(b))}</button>`).join('')}</div>` : '');
@@ -197,8 +239,9 @@ function paint() {
   if ($('#cats')) { $('#cats').innerHTML = catsBox(); if (keep) $(`#cats [data-act="${keep.act}"][data-id="${keep.id}"]`)?.focus(); }
   $$('.seg [data-act=type]').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === D.type));
   if ($('#place')) { $('#place').innerHTML = placeOpts(D.type, place(D)); $('#place-t').innerHTML = path(D); }
+  if ($('#btype')) { $('#btype').value = D.type; set('#btype-t', L[D.type]); }
   if ($('#day')) set('#day-t', L.dayN(D.day));
-  if ($('#date')) { set('#date-t', dayName(D.date)); $('#date').value = D.date; }
+  if ($('#date')) { set('#date-t', dayName(D.date) + (D.time ? ' ' + D.time : '')); $('#date').value = D.date; }
   if ($('#rep')) $('#rep').setAttribute('aria-checked', !!D.rep);
   if ($('#repbox')) $('#repbox').hidden = D.type !== 'in' && !D.rep;
   set('#famt', D.amount ? amtText() + ' đ' : L.noAmt); set('#fnote', D.note || L.none);
@@ -214,12 +257,12 @@ function paint() {
     const old = S.items.find(e => e.id === D.id), h = have() - (old ? net([old]) : 0) + (D.type === 'in' ? 1 : -1) * D.amount;
     set('#after', h < 0 ? L.jarNeg(fmt(h)) : (D.type === 'in' ? L.jarHas : L.jarLeft)(fmt(h)));
   }
-  const s = $('#save'); s.disabled = !D.amount;
-  s.textContent = !D.amount ? L.needAmt : D.id || D.kind === 'rec' ? L.save : L.saveNew(D.type === 'in', vnd(D.amount));
+  const s = $('#save'); s.disabled = !D.amount || !D.cat;
+  s.textContent = !D.amount ? L.needAmt : !D.cat ? L.pickCat : D.id || D.kind === 'rec' ? L.save : L.saveNew(D.type === 'in', vnd(D.amount));
 }
 function setType(t) {
   D.type = t; D.typeSet = true;
-  if (cat(D.cat).type !== t) { const g = guess(D.note, S, S.items, t); D.cat = g.hit ? g.cat : ofType(t)[0].id; D.sub = g.hit ? g.sub : ''; D.catSet = false; }
+  if (cat(D.cat)?.type !== t) { const g = guess(D.note, S, S.items, t); D.cat = g.hit ? g.cat : D.bank ? '' : ofType(t)[0].id; D.sub = g.hit ? g.sub : ''; D.catSet = false; }
 }
 function reparse() {
   const p = parse(D.text, S, S.items);
@@ -234,7 +277,12 @@ function noteGuess() {
   if (g.hit) { D.type = g.type; D.cat = g.cat; D.sub = g.sub; }
 }
 function commit() {
-  if (!D.amount) return;
+  if (!D?.amount || !D.cat) return;
+  if (D.bank) {
+    const { wait } = D, e = itemOf({ ...D, note: D.note.trim() });
+    if (change(() => { S.items.push(e); S.wait = S.wait.filter(w => w.id !== wait); }, L.added(D.type === 'in', vnd(D.amount), nameOf(cat(D.cat))))) { navigator.storage?.persist?.(); bankDone(); }
+    return;
+  }
   const base = { amount: D.amount, cat: D.cat, sub: D.sub, note: D.note.trim() };
   if (D.kind === 'rec') {
     const ok = change(() => {
@@ -365,7 +413,7 @@ function catSave(quiet) {
     }
     if (name !== nameOf(x)) x.name = name;
     if (C.kind === 'cat') x.color = C.color;
-    else if (x.cat !== C.cat) { x.cat = C.cat; for (const e of [...S.items, ...S.recs]) if (e.sub === x.id) e.cat = C.cat; }
+    else if (x.cat !== C.cat) { x.cat = C.cat; for (const e of [...S.items, ...S.recs]) if (e.sub === x.id) e.cat = C.cat; for (const e of S.wait) if (e.sub === x.id) e.cat = C.cat; }
   }, quiet ? '' : L.catSaved);
 }
 function catDel() {
@@ -375,6 +423,7 @@ function catDel() {
     const [c, b = ''] = (to || home).split('/');
     const ok = change(() => {
       for (const e of [...S.items, ...S.recs]) if (e[kind] === id) { e.cat = c; e.sub = b; }
+      for (const e of S.wait) if (e[kind] === id) { if (kind === 'cat') e.cat = ''; e.sub = ''; }
       if (kind === 'cat') { S.cats = S.cats.filter(x => x.id !== id); S.subs = S.subs.filter(x => x.cat !== id); } else S.subs = S.subs.filter(x => x.id !== id);
     }, L.catGone, true);
     if (ok) leave();
@@ -401,12 +450,13 @@ const skins = () => `<div class="skins">${SKINS.map(k => `<button data-act="skin
 const langPick = () => pick('lang', L.lang, L === STR.vi ? 'Tiếng Việt' : 'English', opt('vi', 'Tiếng Việt', L === STR.vi ? 'vi' : '') + opt('en', 'English', L === STR.en ? 'en' : ''));
 const dataPart = () => `<h2>${L.data}</h2><p class="soft">${L.dataD}</p><button class="li" data-act="backup">${L.backup}</button><label class="li">${L.restore}<input type="file" id="restore" accept="application/json,.json"></label><button class="li" data-act="csv">${L.csv}</button><button class="li" data-act="wipe">${L.wipe}</button>`;
 const link = (to, k, v) => `<a class="kv" href="${to}"><span>${k}</span><b>${v}</b></a>`;
+const bankLink = () => link(S.wait.length ? '#/wait' : '#/paste', L.bank, S.wait.length ? L.nWaitS(S.wait.length) : L.paste);
 function settingsView() {
   const install = standalone() ? '' : btn(L.install, 'install', wide() ? 'sec' : '');
-  if (wide()) return `<main class="page"><h1>${L.settings}</h1><div class="cols three"><div><h2>${L.mode}</h2>${skins()}${langPick()}${link('#/money', L.startMoney, vnd(S.start))}${dataPart()}${install}</div>
+  if (wide()) return `<main class="page"><h1>${L.settings}</h1><div class="cols three"><div><h2>${L.mode}</h2>${skins()}${langPick()}${link('#/money', L.startMoney, vnd(S.start))}${bankLink()}${dataPart()}${install}</div>
     <div><h2>${L.recs}</h2>${S.recs.length ? '' : `<p class="soft">${L.recEmpty}</p>`}${[...S.recs].sort((a, b) => inc(b) - inc(a) || a.day - b.day).map(recRow).join('')}<a class="btn sec" href="#/rec/new">${L.addRec}</a></div>
     <div><h2>${L.catsOut}</h2>${ofType('out').map(catRow).join('')}<a class="btn sec" href="#/cat/new/out">${L.addOutCat}</a><h2>${L.catsIn}</h2>${ofType('in').map(catRow).join('')}<a class="btn sec" href="#/cat/new/in">${L.addInCat}</a></div></div></main>`;
-  return `<main class="page">${top(L.settings)}<h2>${L.mode}</h2>${skins()}<h2>${L.book}</h2>${link('#/money', L.startMoney, vnd(S.start))}${link('#/recs', L.recs, L.nRec(S.recs.length))}${link('#/cats/out', L.cats, L.nCat(S.cats.length))}${langPick()}${dataPart()}${install}</main>`;
+  return `<main class="page">${top(L.settings)}<h2>${L.mode}</h2>${skins()}<h2>${L.book}</h2>${link('#/money', L.startMoney, vnd(S.start))}${link('#/recs', L.recs, L.nRec(S.recs.length))}${link('#/cats/out', L.cats, L.nCat(S.cats.length))}${bankLink()}${langPick()}${dataPart()}${install}</main>`;
 }
 const welcomeView = () => `<main class="welcome"><div class="brand">${logo}<span>Cash Crush</span></div><h1>${L.pick}</h1><p>${L.pickD}</p><div>${SKINS.map(k => `<button class="w-${k}" data-act="skin" data-id="${k}"><span><b>${L[k]}</b>${L[k + 'D']}</span>${k === 'xu' ? coin('#FFCB3D', '#35205E', '#B9A5E6') : skinArt[k]()}</button>`).join('')}</div></main>`;
 let M = 0; // số đang nhập ở màn tiền ban đầu
@@ -433,16 +483,19 @@ function render() {
   const put = html => { root.innerHTML = html; };
   if (form.open) form.close();
   if ($('#ask').open) $('#ask').close();
-  const fresh = shown !== location.hash; shown = location.hash;
+  const fresh = shown !== location.hash, came = shown; shown = location.hash;
   if (!S.skin) { put(welcomeView()); return scrollTo(0, 0); }
   if (!S.asked) { M = 0; put(moneyView(true)); paintMoney(); return scrollTo(0, 0); }
   if (page !== 'cat' && page !== 'sub') C = null;
-  if ((page === 'edit' && !openItem(a)) || (page === 'rec' && !openRec(a)) || (page === 'cat' && !openCat('cat', a, b)) || (page === 'sub' && !openCat('sub', a, b)) || (page === 'stat' && (!cat(a) || !subsOf(a).length))) return go('#/');
+  if ((page === 'edit' && !openItem(a)) || (page === 'wait' && a && !openWait(a)) || (page === 'rec' && !openRec(a)) || (page === 'cat' && !openCat('cat', a, b)) || (page === 'sub' && !openCat('sub', a, b)) || (page === 'stat' && (!cat(a) || !subsOf(a).length))) return go('#/');
   if (page === 'history') { H.m = /^\d{4}-(0[1-9]|1[0-2])$/.test(a) ? a : thisMonth(); H.f = b === 'in' || b === 'out' || cat(b) ? b : ''; if (fresh && !W && !H.open) H.q = ''; }
   else if (page !== 'edit') { H.q = ''; H.open = false; }
   if (page === 'stats' && !ST.m) ST.m = thisMonth(); if (page === 'stat') { ST.m ||= thisMonth(); ST.cat = a; }
+  if (page === 'paste' && fresh) { B.text = ''; B.from = came; }
+  if (page === 'paste' || (page === 'wait' && !a)) readPaste();
   if (W) {
-    if (page === 'edit') { H.m ||= D.date.slice(0, 7); put(shell('history', histView(), side())); }
+    if (page === 'wait' || page === 'paste') { put(shell('home', waitView(), pasteSide())); if (fresh && !a) $('#bank').focus(); }
+    else if (page === 'edit') { H.m ||= D.date.slice(0, 7); put(shell('history', histView(), side())); }
     else if (page === 'history') { D = newDraft(); put(shell('history', histView(), side())); }
     else if (page === 'stats' || page === 'stat') put(shell('stats', statsView()));
     else if (['settings', 'recs', 'cats', 'rec', 'cat', 'sub', 'money'].includes(page)) {
@@ -450,7 +503,9 @@ function render() {
       const f = page === 'rec' ? recView() : page === 'cat' || page === 'sub' ? `<main class="page fit">${catForm()}</main>` : page === 'money' ? moneyView(false) : '';
       if (f) { form.innerHTML = f; form.showModal(); }
     } else { D = newDraft(page === 'add' && a === 'in' ? 'in' : 'out'); put(shell('home', homeView(), side())); if (fresh) focusLine(); }
-  } else if (page === 'add') { D = newDraft(a === 'in' ? 'in' : 'out'); put(addView()); focusLine(); }
+  } else if (page === 'paste') { put(pasteView()); if (fresh) $('#bank').focus(); }
+  else if (page === 'wait') put(a ? pasteView() : waitView());
+  else if (page === 'add') { D = newDraft(a === 'in' ? 'in' : 'out'); put(addView()); focusLine(); }
   else if (page === 'edit') put(editView());
   else if (page === 'rec') put(recView());
   else if (page === 'cat' || page === 'sub') put(`<main class="page fit">${catForm()}</main>`);
@@ -461,6 +516,7 @@ function render() {
   if (fresh) scrollTo(0, 0);
 }
 addEventListener('popstate', () => { depth = history.state?.d ?? 0; render(); });
+const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
 wideQ.addEventListener('change', render);
 
 // ---------- thao tác ----------
@@ -470,6 +526,21 @@ function download(name, type, body) {
 }
 const typed = (v, k) => { const n = k === 'del' ? Math.floor(v / 10) : +(String(v) + k); return n <= MAX ? n : v; };
 const ACT = {
+  // Chọn nhóm cho một nơi thì các khoản chờ khác cùng nơi đó cũng theo.
+  waitCat(el) { const { id, c } = el.dataset; change(() => { const e = S.wait.find(x => x.id === id); for (const x of S.wait) if (x === e || (!x.cat && x.from && x.from === e.from && x.type === e.type)) { x.cat = c; x.sub = ''; } }); redraw(); },
+  waitKeep(el) { change(() => { S.wait.find(x => x.id === el.dataset.id).skip = ''; }); redraw(); },
+  waitDrop() { const { wait } = D; if (change(() => { S.wait = S.wait.filter(e => e.id !== wait); }, L.dropped, true)) bankDone(); },
+  waitSave() {
+    const { ask: a, ready, skip } = waiting();
+    if (!change(() => { S.items.push(...ready.map((e, k) => itemOf(e, k))); S.wait = a; }, L.savedAll(ready.length, skip.length), true)) return;
+    navigator.storage?.persist?.();
+    if (a.length || wide()) redraw(); else leave();
+  },
+  queue() {
+    const l = B.list;
+    if (!change(() => { S.wait.push(...l.map(({ ...e }, k) => ({ id: newId() + k, ...e }))); }, L.queued(l.length))) return;
+    if (B.from === '#/wait') bankDone(); else { B.text = ''; go('#/wait'); }
+  },
   back: leave, commit, catSave: () => { if (catSave()) leave(); }, catDel,
   undo() { const f = undo; $('#toast').classList.remove('on'); undo = null; f?.(); },
   go: el => go(el.dataset.to), open: el => (wide() ? go : push)('#/edit/' + el.dataset.id),
@@ -497,8 +568,8 @@ const ACT = {
     download('cash-crush-' + today() + '.csv', 'text/csv', String.fromCharCode(65279) + [L.csvHead.join(','), ...rows].join('\r\n'));
   },
   wipe() {
-    if (!S.items.length && !S.recs.length) return toast(L.noWipe);
-    ask({ title: L.wipe, text: L.askWipe(S.items.length), ok: L.wipe }, () => { change(() => { S.items = []; S.recs = []; }, L.wiped, true); render(); });
+    if (!S.items.length && !S.recs.length && !S.wait.length) return toast(L.noWipe);
+    ask({ title: L.wipe, text: L.askWipe(S.items.length), ok: L.wipe }, () => { change(() => { S.items = []; S.recs = []; S.wait = []; }, L.wiped, true); render(); });
   },
 };
 document.addEventListener('click', ev => {
@@ -523,9 +594,11 @@ function amountTyped(t, ev) {
 document.addEventListener('input', ev => {
   const t = ev.target, v = t.value;
   if (t.id === 'text') { if (v.includes('\n')) t.value = v.replace(/\n/g, ' '); D.text = t.value; reparse(); paint(); }
+  else if (t.id === 'bank') { B.text = v; readPaste(); $('#bankbox').innerHTML = bankBox(); paint(); }
+  else if (t.id === 'btype') { setType(v); paint(); }
   else if (t.id === 'amount') amountTyped(t, ev);
   else if (t.id === 'note') { D.note = v; noteGuess(); paint(); }
-  else if (t.id === 'date') { if (isDate(v) && v <= today()) { D.date = v; D.dateSet = true; } paint(); }
+  else if (t.id === 'date') { if (isDate(v) && v <= today()) { D.date = v; D.dateSet = true; D.time = ''; } paint(); }
   else if (t.id === 'place') { [D.cat, D.sub = ''] = v.split('/'); D.catSet = true; paint(); }
   else if (t.id === 'day') { D.day = +v; paint(); }
   else if (t.id === 'q') { H.q = v; $('#hist').innerHTML = histBody(); }
@@ -557,7 +630,7 @@ $('#form').addEventListener('cancel', ev => { ev.preventDefault(); leave(); });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 
 // ---------- khởi động ----------
-const busy = () => $('#form').open || $('#ask').open || (/^#\/(add|edit|rec\/|cat\/|sub|money)/.test(location.hash) || wide()) && !!(D?.amount || D?.note || C);
+const busy = () => $('#form').open || $('#ask').open || (/^#\/(add|paste|wait\/|edit|rec\/|cat\/|sub|money)/.test(location.hash) || wide()) && !!(D?.amount || D?.note || C || B.text);
 function catchUp() { let n = 0; if (S.recs.some(r => r.next <= today())) change(() => { n = runRecs(S, today()); }); return n; }
 addEventListener('storage', e => { if (e.key !== KEY) return; let n; try { n = clean(JSON.parse(e.newValue)); } catch {} S = n || blank(); if (!busy()) render(); });
 let seen = today();
