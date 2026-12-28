@@ -4,12 +4,14 @@ export const KEY = 'cashcrush', OLD_KEY = 'sochi', SKINS = ['vach', 'hu', 'xu'];
 export const COLORS = ['#FFCB3D', '#A78FDD', '#35205E', '#D3C5F0', '#F4A3B5', '#8CCFC0', '#6F86D9', '#FFE9AD'];
 const CATS = [['an', 'out', 0], ['di', 'out', 1], ['nha', 'out', 2], ['mua', 'out', 3], ['giaitri', 'out', 4], ['suckhoe', 'out', 5], ['giaoduc', 'out', 6], ['khac', 'out', 7], ['luong', 'in', 2], ['lamthem', 'in', 1], ['thuong', 'in', 0], ['duoccho', 'in', 3], ['thukhac', 'in', 7]];
 const SUBS = { an: ['cho', 'anngoai', 'caphe'], di: ['xang', 'grab', 'guixe'], nha: ['tiennha', 'diennuoc', 'internet'], mua: ['quanao', 'lamdep', 'canhan'], giaitri: ['dichvu', 'vuichoi'] };
+// wait: khoản đọc từ thông báo ngân hàng, chưa ghi vào sổ. cat rỗng: chưa rõ nhóm. skip: lý do nên bỏ qua.
+// from: nơi thanh toán hoặc nội dung gốc, để lần sau đoán nhóm. sig: dấu vân của thông báo, để nhận ra khi dán hai lần.
 // name rỗng: dùng tên có sẵn theo ngôn ngữ. asked: đã hỏi "đang có bao nhiêu tiền" chưa.
 export const blank = () => ({
   v: 2, skin: null, lang: null, asked: false, start: 0,
   cats: CATS.map(([id, type, c]) => ({ id, type, name: '', color: COLORS[c] })),
   subs: Object.entries(SUBS).flatMap(([cat, ids]) => ids.map(id => ({ id, cat, name: '' }))),
-  items: [], recs: [],
+  items: [], recs: [], wait: [],
 });
 const BUILTIN = new Set([...CATS.map(c => c[0]), ...Object.values(SUBS).flat()]);
 export const newId = () => 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -44,8 +46,13 @@ export function clean(raw) {
     let id = idOf(e.id); if (!id || ids.has(id)) id = newId(); ids.add(id);
     return { id, amount: e.amount, cat, sub, note: text(e.note, 120) };
   };
-  s.items = (old ? raw.expenses : raw.items).filter(e => e && okAmount(e.amount) && isDate(e.date)).map(e => ({ ...entry(e), date: e.date, at: +e.at || 0, ...(e.rec ? { rec: idOf(e.rec) } : {}) }));
+  s.items = (old ? raw.expenses : raw.items).filter(e => e && okAmount(e.amount) && isDate(e.date)).map(e => ({ ...entry(e), date: e.date, at: +e.at || 0, ...(e.rec ? { rec: idOf(e.rec) } : {}), ...(e.sig ? { from: text(e.from, 120), sig: idOf(e.sig) } : {}) }));
   if (!old && Array.isArray(raw.recs)) s.recs = raw.recs.filter(r => r && okAmount(r.amount) && Number.isInteger(r.day) && r.day > 0 && r.day < 32 && isDate(r.next)).map(r => ({ ...entry(r), day: r.day, next: r.next }));
+  const typeOf = new Map(s.cats.map(c => [c.id, c.type]));
+  if (!old && Array.isArray(raw.wait)) s.wait = raw.wait.filter(w => w && okAmount(w.amount) && isDate(w.date) && (w.type === 'in' || w.type === 'out')).map(w => {
+    const e = entry(w), known = typeOf.get(w.cat) === w.type;
+    return { ...e, cat: known ? e.cat : '', sub: known ? e.sub : '', type: w.type, from: text(w.from, 120), date: w.date, time: /^\d\d:\d\d$/.test(w.time) ? w.time : '', how: ['card', 'move'].includes(w.how) ? w.how : '', shop: !!w.shop, sig: idOf(w.sig), skip: ['dup', 'card', 'atm', 'own', 'rec'].includes(w.skip) ? w.skip : '' };
+  });
   return s;
 }
 export function load(store) {

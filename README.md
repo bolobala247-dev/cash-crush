@@ -18,10 +18,10 @@ node --test
 
 ## Trong thư mục
 
-- `app/`: app. `parse.js` đọc câu và đoán nhóm, `store.js` dữ liệu và khoản lặp lại, `i18n.js` chữ Việt và Anh, `art.js` hình vẽ, `app.js` màn hình, `sw.js` chạy khi mất mạng.
+- `app/`: app. `parse.js` đọc câu và đoán nhóm, `store.js` dữ liệu và khoản lặp lại, `bank.js` đọc thông báo ngân hàng, `i18n.js` chữ Việt và Anh, `art.js` hình vẽ, `app.js` màn hình, `sw.js` chạy khi mất mạng.
 - `design/tinh-nang.md`: chức năng và quyết định đã chốt.
 - `test/`: bộ thử phần lõi.
 
 ## Chưa làm
 
-Thông báo ngân hàng (màn 13, 14, 15 trong `design/tinh-nang.md`).
+Tự nhận thông báo ngân hàng qua MacroDroid. Hiện phải dán tay (xem `design/tinh-nang.md`).

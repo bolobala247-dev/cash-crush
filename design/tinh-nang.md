@@ -82,7 +82,13 @@ Web app không tự chạy khi đang đóng. Các khoản đến hạn được 
 
 User dùng Android. Không nối thẳng vào ngân hàng, không cần máy chủ, không hỏi mật khẩu hay OTP.
 
-- Bản đầu: dán nội dung thông báo (màn 15) và mục Chờ xác nhận (màn 14).
+- Bản đầu (duyệt và viết ngày 28/12/2026): dán nội dung thông báo (màn 15) và mục Chờ xác nhận (màn 14).
+  - Dán một thông báo: xem lại rồi ghi luôn. Dán nhiều thông báo: tất cả vào Chờ xác nhận.
+  - Bấm vào một khoản chờ để sửa, ghi riêng khoản đó hoặc bỏ qua.
+  - "Lưu tất cả" ghi các khoản đã có nhóm và bỏ luôn các khoản ở mục Nên bỏ qua. Khoản chưa rõ nhóm vẫn chờ. Có nút Hoàn tác.
+  - PC (chưa có bản vẽ): danh sách chờ ở giữa, ô dán ở cột phải.
+  - Không lưu nội dung thông báo, chỉ lưu nơi thanh toán hoặc nội dung chuyển khoản, và một mã để nhận ra khi dán hai lần.
+  - Đọc theo dạng phổ biến của các ngân hàng, chưa thử với mẫu thật.
 - Bản sau: MacroDroid (app tự động hóa trên Android) đọc thông báo của app ngân hàng, bấm một nút thì chuyển các khoản mới vào Chờ xác nhận. Chưa thử trên máy thật.
 
 ### Đoán nhóm
@@ -95,6 +101,7 @@ User dùng Android. Không nối thẳng vào ngân hàng, không cần máy ch�
 
 - Trả nợ thẻ tín dụng: đã ghi chi lúc quẹt thẻ, ghi nữa là tính hai lần.
 - Chuyển tiền giữa hai tài khoản của mình.
+- Rút tiền mặt: tiền vẫn là của mình.
 - Khoản trùng với khoản lặp lại vừa tự ghi (cùng số tiền, gần ngày), ví dụ tiền điện hoặc lương.
 - Một thông báo bị dán hai lần.
 
