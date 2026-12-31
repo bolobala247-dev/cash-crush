@@ -2,7 +2,7 @@ import { parse, guess, dayKey, other, MAX } from './parse.js';
 import { readBank } from './bank.js';
 import { STR } from './i18n.js';
 import { tally, jar, coin, icon, logo, pile } from './art.js';
-import { KEY, SKINS, COLORS, blank, clean, load, newId, isDate, runRecs, firstDue, nextMonth, sameMonth } from './store.js';
+import { KEY, SKINS, COLORS, blank, clean, load, debtCandidates, newId, isDate, runRecs, firstDue, nextMonth, sameMonth } from './store.js';
 
 // ---------- dữ liệu ----------
 let store; try { store = localStorage; } catch { store = { getItem: () => null, setItem() { throw 0; } }; }
@@ -39,7 +39,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'
 const fmt = n => String(Math.abs(n)).replace(/\B(?=(\d{3})+$)/g, L.sep);
 const vnd = n => (n < 0 ? '−' : '') + fmt(n) + ' đ';
 const signed = n => (n < 0 ? '−' : n > 0 ? '+' : '') + fmt(n);
-const itemAmt = e => (inc(e) ? '+' : '') + fmt(e.amount);
+const moneyClass = n => n < 0 ? 'outflow' : n > 0 ? 'income' : '';
+const itemAmt = e => signed(inc(e) ? e.amount : -e.amount);
 const monthName = m => L.month(+m.slice(5), m.slice(0, 4) === today().slice(0, 4) ? '' : m.slice(0, 4));
 function dayName(d) {
   const t = new Date();
@@ -76,27 +77,34 @@ const opt = (v, t, cur) => `<option value="${esc(v)}" ${v === cur ? 'selected' :
 const placeOpts = (type, cur, skip = () => false) => ofType(type).flatMap(c => [[c.id, esc(nameOf(c))], ...subsOf(c.id).map(b => [c.id + '/' + b.id, esc(nameOf(c)) + ' › ' + esc(nameOf(b))])]).filter(([v]) => !skip(v)).map(([v, t]) => opt(v, t, cur)).join('');
 const place = e => e.cat + (e.sub ? '/' + e.sub : '');
 const kv = (k, v, more = '') => `<div class="kv" ${more}><span>${k}</span><b>${v}</b></div>`;
-const row = e => `<a class="row" href="#/edit/${e.id}">${dot(cat(e.cat).color)}<span>${title(e)}</span><b class="${inc(e) ? 'in' : ''}">${itemAmt(e)}</b></a>`;
+function row(e) {
+  const incoming = inc(e), cls = incoming ? 'income' : 'outflow';
+  const symbol = incoming ? icon.wallet : ({ nothe: icon.card, nocanhan: icon.person })[e.sub] ||
+    ({ trano: icon.card, an: icon.food, nha: icon.home, mua: icon.bag })[e.cat] || icon.out;
+  const detail = e.note && (e.sub || title(e) !== catLabel(e)) ? path(e) : e.sub ? catLabel(e) : L[incoming ? 'incomeLabel' : 'spending'];
+  return `<a class="row two-line transaction" href="#/edit/${e.id}"><i class="symbol ${cls}">${symbol}</i>
+    <span>${title(e)}<small>${detail}</small></span><b class="${cls}">${itemAmt(e)}</b></a>`;
+}
 function days(list) {
   const by = new Map();
   [...list].sort(byNew).forEach(e => by.set(e.date, [...(by.get(e.date) || []), e]));
   return [...by];
 }
-const dayBlock = ([d, l]) => `<section><div class="day"><span>${dayName(d)}</span><span>${signed(net(l))}</span></div>${l.map(row).join('')}</section>`;
+const dayBlock = ([d, l]) => `<section><div class="day"><span>${dayName(d)}</span><span class="${moneyClass(net(l))}">${signed(net(l))}</span></div>${l.map(row).join('')}</section>`;
 // Vài ngày gần nhất, tối đa max khoản.
 function recent(max) {
   const out = []; let n = 0;
   for (const [d, l] of days(S.items)) { if (n >= max) break; out.push([d, l, l.slice(0, max - n)]); n += l.length; }
-  return out.map(([d, l, some]) => `<section><div class="day"><span>${dayName(d)}</span><span>${signed(net(l))}</span></div>${some.map(row).join('')}</section>`).join('');
+  return out.map(([d, l, some]) => `<section><div class="day"><span>${dayName(d)}</span><span class="${moneyClass(net(l))}">${signed(net(l))}</span></div>${some.map(row).join('')}</section>`).join('');
 }
 const keypad = () => `<div class="keys">${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'].map(k => `<button data-act="key" data-k="${k}">${k}</button>`).join('')}<button data-act="key" data-k="del" aria-label="${L.del1}">${icon.del}</button></div>`;
 const monthHead = () => `<header class="top"><a class="month" href="#/history/${thisMonth()}">${monthName(thisMonth())}${icon.right}</a><span class="ics"><a class="ib" href="#/stats" aria-label="${L.stats}">${icon.stat}</a><a class="ib" href="#/settings" aria-label="${L.settings}">${icon.set}</a></span></header>`;
-const pair = (label, n) => `<div>${label}<b>${fmt(n)}</b></div>`;
+const pair = (label, n) => `<div>${label}<b class="${moneyClass(n)}">${signed(n)}</b></div>`;
 
 // ---------- thông báo ngân hàng ----------
 // Thanh nhắc trên trang chính khi có khoản chờ.
 const pend = () => S.wait.length ? `<a class="pend" href="#/wait"><span>${L.nWait(S.wait.length)}</span>${icon.right}</a>` : '';
-const waitAmt = e => (e.type === 'in' ? '+' : '') + fmt(e.amount);
+const waitAmt = e => signed(e.type === 'in' ? e.amount : -e.amount);
 const waitName = e => esc(e.skip === 'card' || e.skip === 'atm' ? L.skipT[e.skip] : e.note || L[e.type]);
 const waitSub = e => dayName(e.date) + (e.time ? ' ' + e.time : '') + (e.how ? ', ' + L.how[e.how] : '');
 const waiting = () => {
@@ -105,7 +113,7 @@ const waiting = () => {
 };
 // Dòng trong màn Chờ xác nhận. to: bấm vào mở được khoản đó.
 const waitRow = (e, to = true) => {
-  const body = `${e.cat ? dot(cat(e.cat).color) : ''}<span>${waitName(e)}<small>${waitSub(e)}</small></span><b class="${e.type === 'in' ? 'in' : ''}">${waitAmt(e)}${e.cat ? `<small>${esc(nameOf(e.sub ? sub(e.sub) : cat(e.cat)))}</small>` : ''}</b>`;
+  const body = `${e.cat ? dot(cat(e.cat).color) : ''}<span>${waitName(e)}<small>${waitSub(e)}</small></span><b class="${e.type === 'in' ? 'income' : 'outflow'}">${waitAmt(e)}${e.cat ? `<small>${esc(nameOf(e.sub ? sub(e.sub) : cat(e.cat)))}</small>` : ''}</b>`;
   return to ? `<a class="row two-line" href="#/wait/${e.id}">${body}${icon.right}</a>` : `<div class="row two-line">${body}</div>`;
 };
 const waitHead = (t, l) => `<div class="day"><span>${t}</span><span>${L.nItem(l.length)}</span></div>`;
@@ -135,54 +143,96 @@ const bankDone = () => { B.text = ''; if (wide()) go('#/wait'); else leave(); };
 const itemOf = (e, k = 0) => ({ id: newId() + k, at: e.time ? +new Date(e.date + 'T' + e.time) + k : Date.now() + k, amount: e.amount, cat: e.cat, sub: e.sub, note: e.note, date: e.date, from: e.from, sig: e.sig });
 
 // ---------- trang chính ----------
-function bars(W, H, fs) {
-  const m = thisMonth(), n = daysIn(m), t = +today().slice(8), list = inMonth(m), up = Array(n + 1).fill(0), down = Array(n + 1).fill(0);
-  for (const e of list) (inc(e) ? up : down)[+e.date.slice(8)] += e.amount;
-  const max = Math.max(...down, 1), x = d => 3 + (d - 1) * (W - 6) / (n - 1), base = H - 4, k = W / 342;
-  let last = -99, marks = '', text = '';
-  for (let d = 1; d <= n; d++) {
-    const v = down[d], h = up[d] ? base - fs * 1.9 : v ? Math.max(6, v / max * (base - fs * 1.9) * .78) : .1, strong = up[d] || d === t;
-    marks += `<path d="M${x(d).toFixed(1)} ${base}v-${h.toFixed(1)}" stroke-width="${(strong && h > 1 ? 5 : 3) * Math.min(k, 1.5)}" opacity="${strong ? 1 : .4}"/>`;
-    if (up[d] && x(d) - last > fs * 3.6) { last = x(d); text += `<text x="${Math.min(W - fs * 1.8, Math.max(fs * 1.8, x(d)))}" y="${fs}" font-size="${fs}">+${L.short(up[d])}</text>`; }
-  }
-  const p = x(t) / W * 100;
-  return `<div class="bars"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${L.daily}"><g stroke="currentColor" stroke-linecap="round">${marks}</g><g fill="currentColor" font-weight="600" text-anchor="middle">${text}</g></svg>
-    <div class="axis"><span ${p < 14 ? 'hidden' : ''}>1</span><b style="left:${Math.min(92, Math.max(8, p))}%">${L.today}</b><span class="end" ${p > 84 ? 'hidden' : ''}>${n}</span></div></div>`;
+function summary(list) {
+  const i = total(list, 'in'), o = total(list, 'out'), change = i - o;
+  const metric = (label, amount, cls) => `<div>${label}<b class="${cls}" style="--n:${signed(amount).length}">${signed(amount)}</b></div>`;
+  return `<div class="summary"><span class="soft">${L.have}</span>${big(vnd(have()))}
+    <div class="flow">${metric(L.inM, i, 'income')}${metric(L.outM, -o, 'outflow')}</div>
+    <div class="delta"><span>${L.delta}</span><b class="${moneyClass(change)}">${signed(change)} đ</b></div></div>`;
 }
-function purse(R) {
-  const m = thisMonth(), list = inMonth(m), sp = spent(list), all = Math.max(before(m) + total(list, 'in'), sum(list.filter(e => !inc(e))), 1);
-  const at = pile(sp.map(x => x.v), all, R), k = R / 168;
-  const balls = sp.map(({ c, v }, n) => {
-    const { x, y, r } = at[n], q = 50 / R;
-    return `<a class="ball" href="#/history/${m}/${c.id}" aria-label="${esc(nameOf(c))} ${vnd(v)}" style="left:${(x - r + R) * q}%;top:${(y - r + R) * q}%;width:${2 * r * q}%;height:${2 * r * q}%;background:${c.color};color:${on(c.color)};font-size:max(10px,${r > 50 * k ? 4.46 : 3.42}cqw)">${r > 21 * k ? `<span>${esc(nameOf(c))}</span>` : ''}${r > 33 * k ? `<b>${fmt(v)}</b>` : ''}</a>`;
-  }).join('');
-  const h = vnd(have());
-  return `<div class="purse ${sp.length ? '' : 'bare'}"><p>${L.have}<b style="--n:${h.length}">${h}</b></p>${balls}</div>`;
+
+// Cùng một tỉ lệ hai bên trục 0, kể cả ngày vừa nhận lương vừa trả nợ.
+function bars(list) {
+  const m = thisMonth(), n = daysIn(m), now = +today().slice(8);
+  const W = wide() ? 500 : 342, H = wide() ? 144 : 136;
+  const days = Array.from({ length: n }, (_, k) => ({ d: k + 1, i: 0, o: 0 }));
+  for (const e of list) days[+e.date.slice(8) - 1][inc(e) ? 'i' : 'o'] += e.amount;
+  const up = Math.max(...days.map(d => d.i)), down = Math.max(...days.map(d => d.o));
+  const peakIn = days.findLast(a => a.i === up).d, peakOut = days.findLast(a => a.o === down).d;
+  const scale = (H - 46) / (up + down || 1), zero = up || down ? 23 + up * scale : H / 2;
+  const x = d => (d - .5) * W / n, marks = [], labels = [], buttons = [];
+  for (const { d, i, o } of days) {
+    if (!i && !o) {
+      marks.push(`<circle cx="${x(d)}" cy="${zero}" r="1.5" fill="currentColor" opacity=".48"/>`);
+      continue;
+    }
+    const date = m + '-' + String(d).padStart(2, '0');
+    const desc = `${dayName(date)}, ${L.in} ${vnd(i)}, ${L.out} ${vnd(o)}, ${L.netDay} ${signed(i - o)}`;
+    buttons.push(`<button data-act="dayInfo" data-id="${date}" aria-label="${desc}" title="${desc}" style="left:${(d - 1) * 100 / n}%;width:${100 / n}%"></button>`);
+    for (const amount of [i, -o]) {
+      if (!amount) continue;
+      const dir = Math.sign(amount), value = Math.abs(amount), h = Math.max(5, value * scale);
+      const cls = moneyClass(amount);
+      marks.push(`<rect class="${cls}" fill="currentColor" x="${x(d) - 3.5}" y="${dir > 0 ? zero - h - 1 : zero + 1}" width="7" height="${h}" rx="3.5"/>`);
+      if (d === (dir > 0 ? peakIn : peakOut)) {
+        const t = (dir > 0 ? '+' : '−') + (value < 1000 ? fmt(value) : L.short(value));
+        const pad = t.length * 4.3;
+        labels.push(`<text class="${cls}" fill="currentColor" x="${Math.min(W - pad, Math.max(pad, x(d)))}" y="${zero - dir * (h + 13) + 4}">${t}</text>`);
+      }
+    }
+  }
+  const ticks = [1, 10, 20, n].filter(d => Math.abs(d - now) > 4);
+  return `<div class="bars" role="group" aria-label="${L.daily}"><div class="plot">
+    <svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${marks.join('')}<g text-anchor="middle" font-size="13" font-weight="600">${labels.join('')}</g></svg>
+    ${buttons.join('')}</div><div class="axis">${ticks.map(d => `<span style="left:${100 * x(d) / W}%">${d}</span>`).join('')}
+    <b style="left:clamp(30px,${100 * x(now) / W}%,100% - 30px)">${L.today}</b></div></div>`;
 }
 const spent = list => ofType('out').map(c => ({ c, v: sum(list.filter(e => e.cat === c.id)) })).filter(x => x.v).sort((a, b) => b.v - a.v);
-let level = null; // mực nước lần trước, để nước dâng hoặc rút từ đó
-function water() {
-  const m = thisMonth(), list = inMonth(m), prev = before(m), all = prev + total(list, 'in'), h = have();
-  const raw = all > 0 ? Math.max(0, h / all) : 0, lv = raw > .9 ? 1 : raw, W = wide(); // gần đầy thì coi như đầy, để mép nước không cắt ngang chữ
-  const body = wet => {
-    const dead = html => wet ? html.replace(/ href="[^"]*"/g, '') : html;
-    const head = W ? `<div class="mth">${monthName(m)}</div>` : monthHead();
-    const facts = W ? `<div class="pairs">${pair(L.inM, total(list, 'in'))}${pair(L.outM, total(list, 'out'))}${pair(L.prev, prev)}</div>` : kv(L.inM, vnd(total(list, 'in'))) + kv(L.outM, vnd(total(list, 'out'))) + kv(L.prev, vnd(prev));
-    const room = Math.max(1, Math.floor((innerHeight - 570 - (S.wait.length ? 62 : 0)) / 40));
-    return dead(`<div class="hu-body">${head}<div class="hu-top"><span class="soft">${L.have}</span>${big(vnd(h))}</div><div class="hu-mid">${S.items.length || h ? facts + pend() + `<div class="two">${recent(W ? 10 : room)}</div>` : `<div class="hu-empty">${jar(0)}<p>${L.emptyH}</p></div>` + pend()}</div>${W ? '' : `<div class="hu-btns"><a class="btn ${S.items.length || h ? '' : 'pri'}" href="#/add/in">${L.addIn}</a><a class="btn" href="#/add/out">${L.addOut}</a></div>`}</div>`);
-  };
-  const from = level ?? lv; level = lv;
-  requestAnimationFrame(() => requestAnimationFrame(() => { const w = $('.water'); if (w) w.style.height = lv * 100 + '%'; }));
-  return `<main class="hu">${body(false)}<div class="water" style="height:${from * 100}%" aria-hidden="true">${body(true)}</div></main>`;
+function purse(list) {
+  const m = thisMonth(), out = total(list, 'out');
+  let sp = spent(list);
+  if (!out) return `<p class="empty mid">${L.noOut}</p>`;
+  // Khi có trả nợ, so sánh trực tiếp với tổng chi tiêu. Chạm để xem từng khoản.
+  const debt = sp.find(x => x.c.id === 'trano');
+  if (debt && debt.v < out) {
+    const color = debt.c.color === '#A78FDD' ? '#FFCB3D' : '#A78FDD';
+    sp = [debt, { c: { id: 'spend', name: L.spending, color }, v: out - debt.v }].sort((a, b) => b.v - a.v);
+  }
+  // Nhóm nhỏ vẫn xem được trong chú giải.
+  const shown = sp.slice(0, 12), R = 120, at = pile(shown.map(x => x.v), out, R);
+  const balls = at.map(({ x, y, r }, k) => {
+    const { c, v } = shown[k], q = 50 / R, label = esc(nameOf(c));
+    return `<a class="ball" href="${histTo(m, c.id)}" aria-label="${label} ${vnd(v)}" style="left:${(x - r + R) * q}%;top:${(y - r + R) * q}%;width:${2 * r * q}%;height:${2 * r * q}%;background:${c.color};color:${on(c.color)}">
+      ${r > 52 ? `<span>${label}</span>` : ''}${r > 65 && fmt(v).length <= 10 ? `<b>${fmt(v)}</b>` : ''}</a>`;
+  }).join('');
+  const legend = sp.map(({ c, v }) => {
+    const pct = Math.round(v / out * 100);
+    return `<a href="${histTo(m, c.id)}">${dot(c.color)}<span>${esc(nameOf(c))}<b>${fmt(v)}</b></span><small>${pct === 100 && v < out ? '&gt;99' : pct || '&lt;1'}%</small></a>`;
+  }).join('');
+  return `<h2>${L.groups}</h2><div class="xu-top"><div class="purse">${balls}</div><div class="breakdown">${legend}</div></div>`;
+}
+function water(list) {
+  const opening = before(thisMonth()), all = opening + total(list, 'in'), debt = sum(list.filter(e => e.cat === 'trano'));
+  const lv = all > 0 ? Math.min(1, Math.max(0, have() / all)) : 0;
+  const wave = `<svg class="wave" aria-hidden="true" viewBox="0 0 400 36" preserveAspectRatio="none">
+    <path fill="#abdccc" d="M0 14 Q50 -2 100 14 T200 14 T300 14 T400 14 V36 H0Z"/>
+    <path fill="currentColor" d="M0 24 Q60 8 120 24 T240 24 T360 24 Q380 28 400 20 V36 H0Z"/></svg>`;
+  return `<div class="water" style="--level:${lv}">${wave}
+    <div class="jar-info"><div>${kv(L.opening, vnd(opening))}${kv(L.paid, vnd(debt))}${kv(L.nonDebt, vnd(total(list, 'out') - debt))}</div>
+    <div class="gauge" role="img" aria-label="${L.balancePct} ${Math.round(lv * 100)}%">${jar(lv, '#fff', '#9FD3BF')}${Math.round(lv * 100)}%</div></div></div>`;
 }
 function homeView() {
-  if (S.skin === 'hu') return water();
-  const m = thisMonth(), list = inMonth(m), W = wide(), none = !S.items.length;
-  const head = W ? `<div class="mth">${monthName(m)}</div>` : monthHead();
-  const facts = `<div class="pairs">${pair(L.in, total(list, 'in'))}${pair(L.out, total(list, 'out'))}${W ? pair(L.prev, before(m)) : ''}</div>`;
-  const rest = none ? `<p class="empty mid">${S.skin === 'xu' ? L.emptyX : L.emptyV}</p>` : `<div class="two">${recent(W ? 12 : 8)}</div>${W ? '' : `<a class="txt" href="#/history/${m}">${L.seeAll}</a>`}`;
-  if (S.skin === 'vach') return `<main class="page pad-b">${head}${big(vnd(have()))}<div class="soft">${L.have}</div>${none && !W ? '' : facts}${W ? bars(752, 260, 14) : bars(342, 168, 13)}${pend()}${rest}</main>${W ? '' : `<a class="ask" href="#/add">${L.ask}</a>`}`;
-  return `<main class="page pad-b">${head}<div class="xu-top">${purse(W ? 236 : 168)}${none && !W ? '' : facts}</div>${pend()}${rest}</main>${W ? '' : `<a class="fab" href="#/add" aria-label="${L.addAny}">${icon.plus}</a>`}`;
+  const m = thisMonth(), list = inMonth(m), W = wide(), hu = S.skin === 'hu';
+  const head = W ? `<a class="mth" href="${histTo(m)}">${monthName(m)}</a>` : monthHead();
+  const empty = !S.items.length && !S.start;
+  const visual = empty ? `<p class="empty mid">${hu ? jar(0) + L.emptyH : S.skin === 'xu' ? L.emptyX : L.emptyV}</p>`
+    : hu ? water(list) : S.skin === 'xu' ? purse(list) : bars(list);
+  const rest = S.items.length ? `<div class="two">${recent(W ? 12 : 8)}</div><a class="txt" href="${histTo(m)}">${L.seeAll}${icon.right}</a>` : '';
+  const actions = S.skin === 'vach' ? `<a class="ask" href="#/add">${icon.pen}${L.quick}</a>`
+    : hu ? `<div class="hu-btns"><a class="btn" href="#/add/in">${L.addIn}</a><a class="btn" href="#/add/out">${L.addOut}</a></div>`
+    : `<div class="fab-bar"><a class="fab" href="#/add" aria-label="${L.addAny}">${icon.plus}</a></div>`;
+  return `<main class="page home pad-b ${hu && !empty ? 'hu' : ''}">${head}${summary(list)}${visual}
+    <div class="ledger">${pend()}${S.hideReview ? '' : reviewLink()}${rest}</div>${W ? '' : actions}</main>`;
 }
 
 // ---------- bản nháp: khoản mới, khoản đang sửa, khoản lặp lại ----------
@@ -210,7 +260,7 @@ const dateKv = () => `<label class="kv pick"><span>${L.date}</span><b><em id="da
 const repKv = () => `<button class="kv rep" data-act="rep" role="switch" id="rep"><span>${L.repeat}</span><i></i></button>`;
 const amountIn = () => `<input id="amount" class="amt" inputmode="numeric" autocomplete="off" aria-label="${L.amount}" placeholder="0 đ">`;
 const noteIn = () => `<input id="note" maxlength="120" placeholder="${L.addNote}" autocomplete="off" enterkeyhint="done" aria-label="${L.note}" value="${esc(D.note)}">`;
-const saveBtn = () => btn('', 'commit', '', 'id="save"');
+const saveBtn = () => '<p id="card-hint" class="hint warn" hidden></p>' + btn('', 'commit', '', 'id="save"');
 const lineIn = () => `<textarea id="text" rows="1" maxlength="140" enterkeyhint="done" autocapitalize="off" autocomplete="off" placeholder="${L.ph}" aria-label="${L.addAny}">${esc(D.text)}</textarea>`;
 const lineFacts = () => `<div class="kv"><span>${L.amount}</span><b id="famt"></b></div>${dateKv()}<div class="kv"><span>${L.note}</span><b id="fnote"></b></div>`;
 function addView() {
@@ -257,6 +307,9 @@ function paint() {
     const old = S.items.find(e => e.id === D.id), h = have() - (old ? net([old]) : 0) + (D.type === 'in' ? 1 : -1) * D.amount;
     set('#after', h < 0 ? L.jarNeg(fmt(h)) : (D.type === 'in' ? L.jarHas : L.jarLeft)(fmt(h)));
   }
+  const hint = $('#card-hint');
+  hint.hidden = D.sub !== 'nothe' || D.skip === 'card';
+  hint.textContent = L.cardHint;
   const s = $('#save'); s.disabled = !D.amount || !D.cat;
   s.textContent = !D.amount ? L.needAmt : !D.cat ? L.pickCat : D.id || D.kind === 'rec' ? L.save : L.saveNew(D.type === 'in', vnd(D.amount));
 }
@@ -272,7 +325,9 @@ function reparse() {
   if (!D.dateSet) D.date = p.date;
 }
 function noteGuess() {
-  if (D.catSet || !D.note.trim()) return;
+  if (D.catSet) return;
+  if (D.cat === 'trano') { D.cat = D.bank ? '' : other(D.type); D.sub = ''; }
+  if (!D.note.trim()) return;
   const g = guess(D.note, S, S.items, D.typeSet || D.kind === 'rec' ? D.type : undefined);
   if (g.hit) { D.type = g.type; D.cat = g.cat; D.sub = g.sub; }
 }
@@ -310,10 +365,23 @@ function commit() {
 }
 const focusLine = () => { const t = $('#text') || (wide() && $('#amount')); if (t) { t.focus(); t.setSelectionRange?.(t.value.length, t.value.length); } };
 
+function reviewLink() {
+  const n = debtCandidates(S).length;
+  return n ? `<a class="pend review" href="#/review"><span>${L.review} (${n})</span>${icon.right}</a>` : '';
+}
+function reviewView() {
+  const list = debtCandidates(S).sort((a, b) => byNew(a.e, b.e));
+  const options = list.map(({ e, target }) => `<label class="row two-line choice">
+    <input type="checkbox" name="move" value="${e.id}" checked><span>${title(e)}<small>${path(target)}</small></span>
+    <b>${itemAmt(e)}<small>${dayName(e.date)}</small></b></label>`).join('');
+  return `<main class="page fit review-page">${top(L.review)}<p class="soft">${list.length ? L.reviewHint : L.nothing}</p>
+    ${options}<div class="grow"></div>${list.length ? `<div class="stick">${btn(L.moveDebt(list.length), 'moveDebt')}<button class="txt" data-act="hideReview">${L.hideReview}</button></div>` : ''}</main>`;
+}
+
 // ---------- sổ giao dịch ----------
 const H = { m: '', f: '', q: '', open: false };
 function found() {
-  const q = H.q.trim().toLowerCase(), hit = e => !H.f || H.f === cat(e.cat).type || H.f === e.cat;
+  const q = H.q.trim().toLowerCase(), hit = e => !H.f || (H.f === 'spend' && !inc(e) && e.cat !== 'trano') || H.f === cat(e.cat).type || H.f === e.cat;
   if (q) return S.items.filter(e => hit(e) && (title(e) + ' ' + path(e) + ' ' + esc(e.note) + ' ' + e.amount).toLowerCase().includes(esc(q))).sort(byNew);
   return inMonth(H.m).filter(hit).sort(byNew);
 }
@@ -321,13 +389,13 @@ const histTo = (m, f) => '#/history/' + m + (f ? '/' + f : '');
 const monthNav = (n, ic, label) => `<button class="ib" data-act="go" data-to="${histTo(shift(H.m, n), H.f)}" aria-label="${label}" ${n > 0 && H.m >= thisMonth() ? 'disabled' : ''}>${ic}</button>`;
 function histChips() {
   const has = new Set(inMonth(H.m).map(e => e.cat)), one = (f, t) => `<button class="chip" data-act="go" data-to="${histTo(H.m, f)}" aria-pressed="${f === H.f}">${t}</button>`;
-  return `<div class="chips scroll">${one('', L.all)}${one('in', L.in)}${one('out', L.out)}${S.cats.filter(c => has.has(c.id) || c.id === H.f).map(c => one(c.id, esc(nameOf(c)))).join('')}</div>`;
+  return `<div class="chips scroll">${one('', L.all)}${one('in', L.in)}${one('out', L.out)}${H.f === 'spend' || has.has('trano') ? one('spend', L.spending) : ''}${S.cats.filter(c => has.has(c.id) || c.id === H.f).map(c => one(c.id, esc(nameOf(c)))).join('')}</div>`;
 }
 const searchIn = () => `<label class="search">${icon.find}<input id="q" type="search" value="${esc(H.q)}" placeholder="${L.searchPh}" aria-label="${L.searchPh}" autocomplete="off" enterkeyhint="search"></label>`;
 function histBody() {
-  const l = found(), sel = D?.id, sums = `${L.in} <b>${fmt(total(l, 'in'))}</b>`, sums2 = `${L.out} <b>${fmt(total(l, 'out'))}</b>`;
-  if (!wide()) return `<div class="pairs">${pair(L.in, total(l, 'in'))}${pair(L.out, total(l, 'out'))}</div>${l.length ? days(l).map(dayBlock).join('') : `<p class="empty">${L.nothing}</p>`}`;
-  return `<div class="sums"><span>${sums}</span><span>${sums2}</span></div>${l.length ? `<table><thead><tr><th scope="col">${L.date}</th><th scope="col">${L.note}</th><th scope="col">${L.cat}</th><th scope="col">${L.amount}</th></tr></thead><tbody>${l.map(e => `<tr data-act="open" data-id="${e.id}" class="${e.id === sel ? 'sel' : ''}"><td>${dayName(e.date)}</td><th scope="row"><a href="#/edit/${e.id}">${title(e)}</a></th><td><span>${dot(cat(e.cat).color)}${path(e)}</span></td><td class="${inc(e) ? 'in' : ''}">${itemAmt(e)}</td></tr>`).join('')}</tbody></table>` : `<p class="empty">${L.nothing}</p>`}`;
+  const l = found(), sel = D?.id, sums = `${L.in} <b class="income">${signed(total(l, 'in'))}</b>`, sums2 = `${L.out} <b class="outflow">${signed(-total(l, 'out'))}</b>`;
+  if (!wide()) return `<div class="pairs">${pair(L.in, total(l, 'in'))}${pair(L.out, -total(l, 'out'))}</div>${l.length ? days(l).map(dayBlock).join('') : `<p class="empty">${L.nothing}</p>`}`;
+  return `<div class="sums"><span>${sums}</span><span>${sums2}</span></div>${l.length ? `<table><thead><tr><th scope="col">${L.date}</th><th scope="col">${L.note}</th><th scope="col">${L.cat}</th><th scope="col">${L.amount}</th></tr></thead><tbody>${l.map(e => `<tr data-act="open" data-id="${e.id}" class="${e.id === sel ? 'sel' : ''}"><td>${dayName(e.date)}</td><th scope="row"><a href="#/edit/${e.id}">${title(e)}</a></th><td><span>${dot(cat(e.cat).color)}${path(e)}</span></td><td class="${inc(e) ? 'income' : 'outflow'}">${itemAmt(e)}</td></tr>`).join('')}</tbody></table>` : `<p class="empty">${L.nothing}</p>`}`;
 }
 function histView() {
   if (wide()) return `<main class="page"><div class="bar"><div class="mnav">${monthNav(-1, icon.left, L.prevM)}<h1>${L.histOf(monthName(H.m))}</h1>${monthNav(1, icon.right, L.nextM)}</div>${searchIn()}</div>${histChips()}<div id="hist">${histBody()}</div></main>`;
@@ -335,20 +403,23 @@ function histView() {
 }
 
 // ---------- thống kê ----------
-const ST = { range: '6', m: '', cat: '' };
+const ST = { range: '6', m: '', cat: '', flow: 'all' };
+const statsList = m => inMonth(m).filter(e => ST.flow === 'all' || (!inc(e) && (e.cat === 'trano') === (ST.flow === 'debt')));
+const flowLabel = () => ST.flow === 'debt' ? L.trano : ST.flow === 'spend' ? L.spending : L.out;
 const meter = (label, v, max, color, cls = '') => `<div class="meter ${cls}"><div><span>${label}</span><b>${fmt(v)}</b></div><i><i style="width:${v / max * 100}%;${S.skin === 'xu' ? 'background:' + color : ''}"></i></i></div>`;
 function chart() {
   const now = thisMonth(), ms = ST.range === '6' ? [5, 4, 3, 2, 1, 0].map(n => shift(now, -n)) : Array.from({ length: +now.slice(5) }, (_, k) => now.slice(0, 5) + String(k + 1).padStart(2, '0'));
-  const W = wide(), rows = ms.map(m => { const l = inMonth(m); return { m, i: total(l, 'in'), o: total(l, 'out') }; }), max = Math.max(...rows.map(r => Math.max(r.i, r.o)), 1);
+  const W = wide(), rows = ms.map(m => { const l = statsList(m); return { m, i: total(l, 'in'), o: total(l, 'out') }; }), max = Math.max(...rows.map(r => Math.max(r.i, r.o)), 1);
   const size = Math.min(W ? 150 : 54, (W ? 900 : 342) / ms.length - (W ? 6 : 3)), tall = W ? 246 : 130, thick = Math.min(W ? 18 : 7, size / 4);
   const col = r => {
     const kept = r.i ? Math.max(0, (r.i - r.o) / r.i) : 0;
-    const art = S.skin === 'vach' ? `<span class="twin" style="height:${tall}px;gap:${thick * .85}px"><i style="width:${thick}px;height:${r.i ? Math.max(thick, r.i / max * tall) : 2}px"></i><i class="o" style="width:${thick}px;height:${r.o ? Math.max(thick, r.o / max * tall) : 2}px"></i></span>`
+    const art = ST.flow !== 'all' ? `<span class="twin" style="height:${tall}px"><i class="o" style="width:${thick * 1.6}px;height:${r.o ? Math.max(4, r.o / max * tall) : 0}px"></i></span>`
+      : S.skin === 'vach' ? `<span class="twin" style="height:${tall}px;gap:${thick * .85}px"><i style="width:${thick}px;height:${r.i ? Math.max(thick, r.i / max * tall) : 2}px"></i><i class="o" style="width:${thick}px;height:${r.o ? Math.max(thick, r.o / max * tall) : 2}px"></i></span>`
       : S.skin === 'hu' ? `<span class="jar" style="width:${size}px">${jar(kept)}</span><b>${r.i ? Math.round(kept * 100) + '%' : '–'}</b>`
       : `<span class="orb" style="height:${size}px;width:${size}px"><i style="width:${Math.sqrt(r.i / max) * 100}%;height:${Math.sqrt(r.i / max) * 100}%"></i><i class="o" style="width:${Math.sqrt(r.o / max) * 100}%;height:${Math.sqrt(r.o / max) * 100}%;${r.o > r.i ? 'z-index:0' : ''}"></i></span>`;
-    return `<button data-act="mon" data-id="${r.m}" aria-pressed="${r.m === ST.m}" aria-label="${monthName(r.m)}: ${L.in} ${fmt(r.i)}, ${L.out} ${fmt(r.o)}">${art}<span>${W ? L.month(+r.m.slice(5)) : L.monShort(+r.m.slice(5))}</span></button>`;
+    return `<button data-act="mon" data-id="${r.m}" aria-pressed="${r.m === ST.m}" aria-label="${monthName(r.m)}: ${ST.flow === 'all' ? L.in + ' ' + fmt(r.i) + ', ' : ''}${flowLabel()} ${fmt(r.o)}">${art}<span>${W ? L.month(+r.m.slice(5)) : L.monShort(+r.m.slice(5))}</span></button>`;
   };
-  return `<div class="chart">${rows.map(col).join('')}</div>${S.skin === 'hu' ? `<p class="soft">${L.kept}</p>` : `<p class="legend"><i></i>${L.in}<i class="o"></i>${L.out}</p>`}`;
+  return `<div class="chart">${rows.map(col).join('')}</div>${ST.flow !== 'all' ? '' : S.skin === 'hu' ? `<p class="soft">${L.kept}</p>` : `<p class="legend"><i></i>${L.in}<i class="o"></i>${L.out}</p>`}`;
 }
 function subRows(id, m, cls) {
   const l = inMonth(m).filter(e => e.cat === id), c = cat(id);
@@ -356,7 +427,7 @@ function subRows(id, m, cls) {
   return r.map(([t, v]) => meter(esc(t), v, Math.max(...r.map(x => x[1])), c.color, cls)).join('');
 }
 function statsView() {
-  const m = ST.m, l = inMonth(m), W = wide(), out = spent(l), inn = ofType('in').map(c => ({ c, v: sum(l.filter(e => e.cat === c.id)) })).filter(x => x.v).sort((a, b) => b.v - a.v);
+  const m = ST.m, l = statsList(m), W = wide(), out = spent(l), inn = ofType('in').map(c => ({ c, v: sum(l.filter(e => e.cat === c.id)) })).filter(x => x.v).sort((a, b) => b.v - a.v);
   const range = `<div class="chips">${chip(L.m6, ST.range === '6', 'range', '6')}${chip(L.yr, ST.range === 'y', 'range', 'y')}</div>`;
   const split = out.filter(x => subsOf(x.c.id).length), cur = split.find(x => x.c.id === ST.cat) || split[0];
   const line = ({ c, v }) => {
@@ -365,15 +436,23 @@ function statsView() {
     return W ? `<button class="mlink ${c === cur?.c ? 'cur' : ''}" data-act="split" data-id="${c.id}">${meter(t, v, out[0].v, c.color)}</button>` : `<a class="mlink" href="#/stat/${c.id}">${meter(t + icon.right, v, out[0].v, c.color)}</a>`;
   };
   const mn = monthName(m), no = `<p class="soft">${L.nodata}</p>`;
-  return `<main class="page">${W ? `<div class="bar"><h1>${L.stats}</h1>${range}</div>` : top(L.stats) + range}${chart()}<div class="cols"><div><h2>${L.where(mn)}</h2>${out.map(line).join('') || no}</div><div><h2>${L.from(mn)}</h2>${inn.map(line).join('') || no}${W && cur ? `<h2>${L.made(esc(nameOf(cur.c)))}</h2>${subRows(cur.c.id, m, 'mini')}` : ''}</div></div></main>`;
+  const filters = !cat('trano') ? '' : seg([['all', L.all], ['spend', L.spending], ['debt', L.trano]], ST.flow, 'flow');
+  const income = ST.flow === 'all' ? `<h2>${L.from(mn)}</h2>${inn.map(line).join('') || no}` : '';
+  const debtOnly = ST.flow === 'debt';
+  const breakdown = debtOnly && out.length ? subRows('trano', m, 'fat') : out.map(line).join('');
+  const heading = debtOnly ? L.debtDetail : L.where(mn);
+  const details = W && cur && !debtOnly ? `<h2>${L.made(esc(nameOf(cur.c)))}</h2>${subRows(cur.c.id, m, 'mini')}` : '';
+  const totalOut = `<a class="kv stat-total" href="${histTo(m, ST.flow === 'debt' ? 'trano' : ST.flow === 'spend' ? 'spend' : 'out')}"><span>${flowLabel()} · ${mn}</span><b>${vnd(total(l, 'out'))}${icon.right}</b></a>`;
+  return `<main class="page stats">${W ? `<div class="bar"><h1>${L.stats}</h1>${range}</div>` : top(L.stats) + range}
+    ${filters}${chart()}${totalOut}<div class="cols"><div><h2>${heading}</h2>${breakdown || no}</div><div>${income}${details}</div></div></main>`;
 }
 function statView(id) {
   const l = inMonth(ST.m).filter(e => e.cat === id).sort(byNew);
-  return `<main class="page">${top(esc(nameOf(cat(id))))}${big(vnd(sum(l)), 'mdm')}<p class="soft low">${L.spentIn(monthName(ST.m))}</p>${subRows(id, ST.m, 'fat')}${l.length ? `<div class="day">${L.recent}</div>` : ''}${l.slice(0, 20).map(e => `<a class="row two-line" href="#/edit/${e.id}"><span>${title(e)}<small>${dayName(e.date)}${e.sub ? ', ' + esc(nameOf(sub(e.sub))) : ''}</small></span><b>${fmt(e.amount)}</b></a>`).join('')}</main>`;
+  return `<main class="page">${top(esc(nameOf(cat(id))))}${big(vnd(sum(l)), 'mdm')}<p class="soft low">${L.spentIn(monthName(ST.m))}</p>${subRows(id, ST.m, 'fat')}${l.length ? `<div class="day">${L.recent}</div>` : ''}${l.slice(0, 20).map(e => `<a class="row two-line" href="#/edit/${e.id}"><span>${title(e)}<small>${dayName(e.date)}${e.sub ? ', ' + esc(nameOf(sub(e.sub))) : ''}</small></span><b class="outflow">${itemAmt(e)}</b></a>`).join('')}</main>`;
 }
 
 // ---------- khoản lặp lại, nhóm ----------
-const recRow = r => `<a class="row two-line" href="#/rec/${r.id}">${dot(cat(r.cat).color)}<span>${title(r)}<small>${L.dayN(r.day)}</small></span><b class="${inc(r) ? 'in' : ''}">${itemAmt(r)}</b></a>`;
+const recRow = r => `<a class="row two-line" href="#/rec/${r.id}">${dot(cat(r.cat).color)}<span>${title(r)}<small>${L.dayN(r.day)}</small></span><b class="${inc(r) ? 'income' : 'outflow'}">${itemAmt(r)}</b></a>`;
 function recsView() {
   const part = (t, h) => { const l = S.recs.filter(r => inc(r) === (t === 'in')).sort((a, b) => a.day - b.day); return l.length ? `<div class="day"><span>${h}</span><span>${signed((t === 'in' ? 1 : -1) * sum(l))}</span></div>${l.map(recRow).join('')}` : ''; };
   return `<main class="page fit">${top(L.recs)}<p class="soft">${S.recs.length ? L.recsD : L.recEmpty}</p>${part('in', L.inEach)}${part('out', L.outEach)}<div class="grow"></div><a class="btn" href="#/rec/new">${L.addRec}</a></main>`;
@@ -453,10 +532,10 @@ const link = (to, k, v) => `<a class="kv" href="${to}"><span>${k}</span><b>${v}<
 const bankLink = () => link(S.wait.length ? '#/wait' : '#/paste', L.bank, S.wait.length ? L.nWaitS(S.wait.length) : L.paste);
 function settingsView() {
   const install = standalone() ? '' : btn(L.install, 'install', wide() ? 'sec' : '');
-  if (wide()) return `<main class="page"><h1>${L.settings}</h1><div class="cols three"><div><h2>${L.mode}</h2>${skins()}${langPick()}${link('#/money', L.startMoney, vnd(S.start))}${bankLink()}${dataPart()}${install}</div>
+  if (wide()) return `<main class="page"><h1>${L.settings}</h1><div class="cols three"><div><h2>${L.mode}</h2>${skins()}${langPick()}${link('#/money', L.startMoney, vnd(S.start))}${bankLink()}${reviewLink()}${dataPart()}${install}</div>
     <div><h2>${L.recs}</h2>${S.recs.length ? '' : `<p class="soft">${L.recEmpty}</p>`}${[...S.recs].sort((a, b) => inc(b) - inc(a) || a.day - b.day).map(recRow).join('')}<a class="btn sec" href="#/rec/new">${L.addRec}</a></div>
     <div><h2>${L.catsOut}</h2>${ofType('out').map(catRow).join('')}<a class="btn sec" href="#/cat/new/out">${L.addOutCat}</a><h2>${L.catsIn}</h2>${ofType('in').map(catRow).join('')}<a class="btn sec" href="#/cat/new/in">${L.addInCat}</a></div></div></main>`;
-  return `<main class="page">${top(L.settings)}<h2>${L.mode}</h2>${skins()}<h2>${L.book}</h2>${link('#/money', L.startMoney, vnd(S.start))}${link('#/recs', L.recs, L.nRec(S.recs.length))}${link('#/cats/out', L.cats, L.nCat(S.cats.length))}${bankLink()}${langPick()}${dataPart()}${install}</main>`;
+  return `<main class="page">${top(L.settings)}<h2>${L.mode}</h2>${skins()}<h2>${L.book}</h2>${link('#/money', L.startMoney, vnd(S.start))}${link('#/recs', L.recs, L.nRec(S.recs.length))}${link('#/cats/out', L.cats, L.nCat(S.cats.length))}${bankLink()}${reviewLink()}${langPick()}${dataPart()}${install}</main>`;
 }
 const welcomeView = () => `<main class="welcome"><div class="brand">${logo}<span>Cash Crush</span></div><h1>${L.pick}</h1><p>${L.pickD}</p><div>${SKINS.map(k => `<button class="w-${k}" data-act="skin" data-id="${k}"><span><b>${L[k]}</b>${L[k + 'D']}</span>${k === 'xu' ? coin('#FFCB3D', '#35205E', '#B9A5E6') : skinArt[k]()}</button>`).join('')}</div></main>`;
 let M = 0; // số đang nhập ở màn tiền ban đầu
@@ -488,13 +567,15 @@ function render() {
   if (!S.asked) { M = 0; put(moneyView(true)); paintMoney(); return scrollTo(0, 0); }
   if (page !== 'cat' && page !== 'sub') C = null;
   if ((page === 'edit' && !openItem(a)) || (page === 'wait' && a && !openWait(a)) || (page === 'rec' && !openRec(a)) || (page === 'cat' && !openCat('cat', a, b)) || (page === 'sub' && !openCat('sub', a, b)) || (page === 'stat' && (!cat(a) || !subsOf(a).length))) return go('#/');
-  if (page === 'history') { H.m = /^\d{4}-(0[1-9]|1[0-2])$/.test(a) ? a : thisMonth(); H.f = b === 'in' || b === 'out' || cat(b) ? b : ''; if (fresh && !W && !H.open) H.q = ''; }
+  if (page === 'history') { H.m = /^\d{4}-(0[1-9]|1[0-2])$/.test(a) ? a : thisMonth(); H.f = b === 'in' || b === 'out' || b === 'spend' || cat(b) ? b : ''; if (fresh && !W && !H.open) H.q = ''; }
   else if (page !== 'edit') { H.q = ''; H.open = false; }
+  if (!cat('trano')) ST.flow = 'all';
   if (page === 'stats' && !ST.m) ST.m = thisMonth(); if (page === 'stat') { ST.m ||= thisMonth(); ST.cat = a; }
   if (page === 'paste' && fresh) { B.text = ''; B.from = came; }
   if (page === 'paste' || (page === 'wait' && !a)) readPaste();
   if (W) {
     if (page === 'wait' || page === 'paste') { put(shell('home', waitView(), pasteSide())); if (fresh && !a) $('#bank').focus(); }
+    else if (page === 'review') put(shell('settings', reviewView()));
     else if (page === 'edit') { H.m ||= D.date.slice(0, 7); put(shell('history', histView(), side())); }
     else if (page === 'history') { D = newDraft(); put(shell('history', histView(), side())); }
     else if (page === 'stats' || page === 'stat') put(shell('stats', statsView()));
@@ -504,6 +585,7 @@ function render() {
       if (f) { form.innerHTML = f; form.showModal(); }
     } else { D = newDraft(page === 'add' && a === 'in' ? 'in' : 'out'); put(shell('home', homeView(), side())); if (fresh) focusLine(); }
   } else if (page === 'paste') { put(pasteView()); if (fresh) $('#bank').focus(); }
+  else if (page === 'review') put(reviewView());
   else if (page === 'wait') put(a ? pasteView() : waitView());
   else if (page === 'add') { D = newDraft(a === 'in' ? 'in' : 'out'); put(addView()); focusLine(); }
   else if (page === 'edit') put(editView());
@@ -526,6 +608,21 @@ function download(name, type, body) {
 }
 const typed = (v, k) => { const n = k === 'del' ? Math.floor(v / 10) : +(String(v) + k); return n <= MAX ? n : v; };
 const ACT = {
+  dayInfo(el) {
+    const date = el.dataset.id, list = S.items.filter(e => e.date === date);
+    const d = $('#ask');
+    d.innerHTML = `<h2>${dayName(date)}</h2>${kv(L.in, vnd(total(list, 'in')))}${kv(L.out, vnd(total(list, 'out')))}${kv(L.netDay, signed(net(list)) + ' đ')}${list.sort(byNew).map(row).join('')}${btn(L.close, 'no')}`;
+    d.showModal();
+  },
+  hideReview() { if (change(() => { S.hideReview = true; }, L.saved, true)) leave(); },
+  moveDebt() {
+    const ids = new Set($$('input[name=move]:checked').map(x => x.value));
+    const rows = debtCandidates(S).filter(({ e }) => ids.has(e.id));
+    if (rows.length && change(() => {
+      for (const { e, target } of rows) { e.cat = target.cat; e.sub = target.sub; }
+    }, L.saved, true)) leave();
+  },
+  flow(el) { ST.flow = el.dataset.id; ST.cat = ''; render(); },
   // Chọn nhóm cho một nơi thì các khoản chờ khác cùng nơi đó cũng theo.
   waitCat(el) { const { id, c } = el.dataset; change(() => { const e = S.wait.find(x => x.id === id); for (const x of S.wait) if (x === e || (!x.cat && x.from && x.from === e.from && x.type === e.type)) { x.cat = c; x.sub = ''; } }); redraw(); },
   waitKeep(el) { change(() => { S.wait.find(x => x.id === el.dataset.id).skip = ''; }); redraw(); },
@@ -593,7 +690,10 @@ function amountTyped(t, ev) {
 }
 document.addEventListener('input', ev => {
   const t = ev.target, v = t.value;
-  if (t.id === 'text') { if (v.includes('\n')) t.value = v.replace(/\n/g, ' '); D.text = t.value; reparse(); paint(); }
+  if (t.name === 'move') {
+    const n = $$('input[name=move]:checked').length, b = $('[data-act=moveDebt]');
+    b.disabled = !n; b.textContent = L.moveDebt(n);
+  } else if (t.id === 'text') { if (v.includes('\n')) t.value = v.replace(/\n/g, ' '); D.text = t.value; reparse(); paint(); }
   else if (t.id === 'bank') { B.text = v; readPaste(); $('#bankbox').innerHTML = bankBox(); paint(); }
   else if (t.id === 'btype') { setType(v); paint(); }
   else if (t.id === 'amount') amountTyped(t, ev);

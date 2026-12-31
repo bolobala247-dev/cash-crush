@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parse } from '../app/parse.js';
-import { blank, clean, runRecs, firstDue, load } from '../app/store.js';
+import { blank, clean, runRecs, firstDue, load, debtCandidates } from '../app/store.js';
 import { STR } from '../app/i18n.js';
 const today = new Date(2026, 11, 22), book = blank();
 const CASES = [
@@ -12,7 +12,12 @@ const CASES = [
   ['tiền nhà 4tr', 4000000, 'nha/tiennha'], ['tien nha 4tr', 4000000, 'nha/tiennha'], ['tiền điện 640k', 640000, 'nha/diennuoc'], ['tiền điện nước 640k', 640000, 'nha/diennuoc'], ['wifi 220k', 220000, 'nha/internet'], ['ga 350k', 350000, 'nha/'],
   ['áo khoác 520k', 520000, 'mua/quanao'], ['cắt tóc 80k', 80000, 'mua/lamdep'], ['dầu gội 120k', 120000, 'mua/canhan'], ['sách 145k', 145000, 'mua/'], ['mua rau 30k', 30000, 'an/cho'],
   ['netflix 260k', 260000, 'giaitri/dichvu'], ['xem phim 110k', 110000, 'giaitri/vuichoi'], ['thuốc 90k', 90000, 'suckhoe/'], ['mua thuốc 90k', 90000, 'suckhoe/'], ['học phí 3tr', 3000000, 'giaoduc/'],
-  ['mẹ cho 500k', 500000, 'duoccho/'], ['cho mẹ 1tr', 1000000, 'khac/'], ['trả lương 2tr', 2000000, 'khac/'], ['tra no 2tr', 2000000, 'khac/'], ['thưởng tết 5tr', 5000000, 'thuong/'], ['hoàn tiền 50k', 50000, 'thukhac/'],
+  ['mẹ cho 500k', 500000, 'duoccho/'], ['cho mẹ 1tr', 1000000, 'khac/'], ['trả lương 2tr', 2000000, 'khac/'], ['tra no 2tr', 2000000, 'trano/nocanhan'],
+  ['trả nợ Bình 1tr', 1000000, 'trano/nocanhan'], ['trả nợ anh Nam 2tr', 2000000, 'trano/nocanhan'],
+  ['trả tín dụng 5tr5', 5500000, 'trano/nothe'], ['tra no the 5tr', 5000000, 'trano/nothe'],
+  ['trả góp điện thoại 1tr', 1000000, 'trano/tragop'], ['trả lãi vay 500k', 500000, 'trano/laivay'],
+  ['được trả nợ 500k', 500000, 'thukhac/'], ['credit card payment 1m', 1000000, 'trano/nothe'],
+  ['quẹt thẻ tín dụng 30k', 30000, 'khac/'], ['thưởng tết 5tr', 5000000, 'thuong/'], ['hoàn tiền 50k', 50000, 'thukhac/'],
   ['lunch 65k yesterday', 65000, 'an/anngoai'], ['salary 18m', 18000000, 'luong/'], ['abc 10k', 10000, 'khac/'],
 ];
 for (const [t, amount, where, note] of CASES) test('đọc câu: ' + t, () => {
@@ -49,4 +54,40 @@ test('khoản lặp lại ghi bù đúng ngày', () => {
 test('hai ngôn ngữ đủ chữ như nhau', () => {
   assert.deepEqual(Object.keys(STR.vi).sort(), Object.keys(STR.en).sort());
   for (const c of [...blank().cats, ...blank().subs]) assert.ok(STR.vi[c.id] && STR.en[c.id], c.id);
+});
+test('sổ v2 cũ thêm nhóm trả nợ một lần, giữ nhóm riêng và các khoản đã ghi', () => {
+  const b = blank();
+  delete b.debtGroups;
+  b.cats = b.cats.filter(c => c.id !== 'trano');
+  b.subs = b.subs.filter(s => s.cat !== 'trano');
+  b.cats[0].name = 'Đi ăn';
+  b.items = [{ id: 'old', note: 'Trả nợ Bình', date: '2026-12-31', at: 1, cat: 'khac', sub: '', amount: 1000000 }];
+  const next = clean(b);
+  assert.deepEqual(next.items, b.items);
+  assert.equal(next.cats[0].name, 'Đi ăn');
+  assert.equal(next.subs.filter(x => x.cat === 'trano').length, 4);
+  assert.deepEqual(clean(next), next);
+  next.cats = next.cats.filter(c => c.id !== 'trano');
+  next.subs = next.subs.filter(s => s.cat !== 'trano');
+  assert.deepEqual(clean(next), next);
+  assert.deepEqual(debtCandidates(next), []);
+});
+test('chỉ gợi ý chuyển các khoản Khác có ghi chú trả nợ rõ ràng', () => {
+  const b = blank();
+  b.items = [
+    { note: 'Trả tín dụng', cat: 'khac' }, { note: 'Trả nợ Bình', cat: 'khac' },
+    { note: 'Trả nợ Bình', cat: 'khac', sub: 'custom' }, { note: 'Trả nợ Bình', cat: 'mua' },
+    { note: 'Trả lương', cat: 'khac' }, { note: 'Trả nợ', cat: 'thukhac' },
+    { note: 'Được trả nợ', cat: 'khac' }, { note: 'Thanh toán thẻ tín dụng tại WinMart', cat: 'khac' },
+  ];
+  assert.deepEqual(debtCandidates(b).map(x => x.target.sub), ['nothe', 'nocanhan']);
+  assert.equal(parse('trả nợ Bình 1tr', b, [b.items[1]], today).sub, 'nocanhan');
+  assert.equal(parse('trả nợ Bình 1tr', b, b.items, today).cat, 'mua');
+  assert.equal(parse('+trả nợ Bình 1tr', b, [], today).type, 'in');
+});
+test('xoá nhóm nhỏ trả nợ vẫn ghi được vào nhóm lớn', () => {
+  const b = blank();
+  b.subs = b.subs.filter(x => x.id !== 'nothe');
+  const p = parse('trả tín dụng 5tr5', b, [], today);
+  assert.deepEqual([p.cat, p.sub], ['trano', '']);
 });

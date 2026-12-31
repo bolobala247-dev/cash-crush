@@ -74,3 +74,11 @@ test('khoản chờ lưu rồi đọc lại', () => {
   const bad = clean({ ...s, wait: [{ ...s.wait[0], cat: 'luong' }, { ...s.wait[0], amount: -1 }, { ...s.wait[0], id: 'k', skip: '<b>' }] });
   assert.equal(bad.wait.length, 2); assert.equal(bad.wait[0].cat, ''); assert.equal(bad.wait[1].skip, '');
 });
+test('dán thông báo trả nợ đã từng nằm trong Khác, giữ cảnh báo trùng chi khi trả thẻ', () => {
+  const b = blank();
+  b.items.push({ cat: 'khac', note: 'Trả nợ Bình' });
+  const one = text => readBank('TK 12xx: -1,000,000VND. ND: ' + text, b, now).list[0];
+  const personal = one('Tra no Binh'), card = one('Thanh toan du no the tin dung');
+  assert.deepEqual([personal.cat, personal.sub, personal.skip], ['trano', 'nocanhan', '']);
+  assert.deepEqual([card.cat, card.sub, card.skip], ['trano', 'nothe', 'card']);
+});

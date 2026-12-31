@@ -14,7 +14,7 @@ const WORDS = {
   giaitri: 'giải trí,entertainment', dichvu: 'netflix,spotify,youtube premium,icloud,google one,subscription', vuichoi: 'xem phim,phim,vé xem phim,karaoke,du lịch,game,chơi game,khu vui chơi,vui chơi,concert,movie,movies,travel',
   suckhoe: 'thuốc,nhà thuốc,mua thuốc,khám,khám bệnh,bệnh viện,viện phí,bác sĩ,nha khoa,nhổ răng,tập gym,gym,bảo hiểm y tế,sức khoẻ,sức khỏe,medicine,doctor,dentist,pharmacy,hospital',
   giaoduc: 'học phí,học thêm,đóng học,khoá học,khóa học,sách giáo khoa,học tiếng anh,giáo dục,tuition,course,school',
-  khac: 'trả lương,trả nợ,trả góp,cho vay,cho mẹ,cho bố,cho con,mừng cưới,lì xì cho',
+  khac: 'trả lương,cho vay,cho mẹ,cho bố,cho con,mừng cưới,lì xì cho',
   luong: 'lương,tiền lương,nhận lương,lương tháng,salary,paycheck,wage', lamthem: 'làm thêm,freelance,việc ngoài,tăng ca,side job,overtime', thuong: 'thưởng,tiền thưởng,thưởng tết,bonus',
   duoccho: 'được cho,mẹ cho,bố cho,ba cho,ông cho,bà cho,lì xì,gift from,gift money', thukhac: 'hoàn tiền,bán đồ,bán hàng,tiền bán,tiền lãi,lãi tiết kiệm,trúng số,được trả,thu nhập,thu tiền,refund,sold,interest,income,cashback',
 };
@@ -26,6 +26,20 @@ export const dayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padS
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 export const other = type => type === 'in' ? 'thukhac' : 'khac';
 
+// Chỉ nhận cụm từ trả nợ rõ nghĩa, tránh nhầm mua hàng bằng thẻ với trả dư nợ.
+export function repayment(note, book) {
+  const t = strip(words(note)).trim().replace(/^(?:ck|chuyen khoan|chuyen tien|toi|minh) /, '');
+  let id;
+  if (/^(?:tra (?:no |du no )?(?:the|tin dung)|(?:thanh toan |tat toan )?du no the|thanh toan (?:no |sao ke )?(?:the )?tin dung|credit card payment)\b/.test(t) && !/\b(?:tai|at) /.test(t)) id = 'nothe';
+  else if (/^(?:(?:dong |thanh toan )?tra gop|installments?)\b/.test(t)) id = 'tragop';
+  else if (/^(?:(?:tra |dong |thanh toan |tra tien )?lai vay|tra lai ngan hang|loan interest)\b/.test(t)) id = 'laivay';
+  else if (/^(?:tra no|tra tien vay|thanh toan no|tat toan khoan vay|debt repayment|loan repayment|pay back)\b/.test(t)) id = /\b(?:ngan hang|khoan vay|loan repayment)\b/.test(t) ? '' : 'nocanhan';
+  else return null;
+  if (!book.cats.some(c => c.id === 'trano' && c.type === 'out')) return null;
+  const sub = id && book.subs.find(b => b.id === id);
+  return { cat: sub?.cat || 'trano', sub: sub?.id || '', type: 'out', hit: true };
+}
+
 // book: {cats: [{id, type, name}], subs: [{id, cat, name}]}. type: chỉ đoán trong thu hoặc chi, bỏ trống thì đoán cả hai.
 // hit: có tìm thấy căn cứ để đoán hay không.
 // skip: những chữ không dùng để đoán.
@@ -34,6 +48,11 @@ export function guess(note, book, past = [], type, skip) {
   const none = { cat: other(type || 'out'), sub: '', type: type || 'out', hit: false };
   if (!w.trim()) return none;
   const same = past.findLast(e => pool.has(e.cat) && words(e.note) === w);
+  if (type !== 'in' && (!same || (same.cat === 'khac' && !same.sub))) {
+    const debt = repayment(note, book);
+    if (debt) return debt;
+    if (/^(?:duoc|nhan tien) tra no\b/.test(strip(w).trim()) && !type && pool.has('thukhac')) return { cat: 'thukhac', sub: '', type: 'in', hit: true };
+  }
   if (same) return { cat: same.cat, sub: same.sub || '', type: pool.get(same.cat).type, hit: true };
   const plain = strip(w) === w; // gõ không dấu thì so không dấu
   let best = none, top = 0;

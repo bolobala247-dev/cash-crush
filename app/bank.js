@@ -1,5 +1,5 @@
 // Đọc thông báo biến động số dư của ngân hàng: thu/chi, số tiền, nơi thanh toán hoặc nội dung, ngày giờ, nhóm. Chạy trên máy, không gửi đi đâu.
-import { guess, strip, dayKey, MAX } from './parse.js';
+import { guess, repayment, strip, dayKey, MAX } from './parse.js';
 
 // Chữ dễ nhầm khi không có dấu (tên người, tên phường, tên miền), nên không dùng để đoán nhóm.
 const VAGUE = new Set(['ăn', 'uống', 'mua', 'son', 'ga', 'quần', 'giày', '!giày', 'mì', 'cháo', 'kem', 'trứng', 'cơm', 'bia', 'thịt', 'rau']);
@@ -107,8 +107,9 @@ function one(text, book, now) {
   const how = /\bqr\b/.test(p) ? '' : shop || /chi tieu|quet the|\bpos\b/.test(p) ? 'card' : /chuyen|\bck\b/.test(p) || note ? 'move' : '';
   const e = { type, amount: m.n, cat: '', sub: '', note, from: note, date: at.date, time: at.time || head.time, how, shop, sig: hash(at.date + p.replace(/\s+/g, '')), skip: '' };
   const key = flat(note), same = key && book.items.findLast(x => flat(x.from || x.note) === key && book.cats.some(c => c.id === x.cat && c.type === type));
-  const g = same ? { hit: true, cat: same.cat, sub: same.sub } : guess(clue(note), book, [], type, VAGUE);
-  if (g.hit) { e.cat = g.cat; e.sub = g.sub || ''; }
+  const oldDebt = same?.cat === 'khac' && !same.sub && repayment(clue(note), book);
+  const g = oldDebt || same || guess(clue(note), book, [], type, VAGUE);
+  if (same || g.hit) { e.cat = g.cat; e.sub = g.sub || ''; }
   e.skip = why(e, p, book);
   return e;
 }

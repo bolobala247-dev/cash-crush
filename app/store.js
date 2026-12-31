@@ -1,14 +1,14 @@
 // Dữ liệu của app: hình dạng, kiểm tra khi đọc vào, chuyển từ bản cũ, khoản lặp lại. Không đụng tới màn hình.
-import { dayKey, MAX, other } from './parse.js';
+import { dayKey, MAX, other, repayment } from './parse.js';
 export const KEY = 'cashcrush', OLD_KEY = 'sochi', SKINS = ['vach', 'hu', 'xu'];
-export const COLORS = ['#FFCB3D', '#A78FDD', '#35205E', '#D3C5F0', '#F4A3B5', '#8CCFC0', '#6F86D9', '#FFE9AD'];
-const CATS = [['an', 'out', 0], ['di', 'out', 1], ['nha', 'out', 2], ['mua', 'out', 3], ['giaitri', 'out', 4], ['suckhoe', 'out', 5], ['giaoduc', 'out', 6], ['khac', 'out', 7], ['luong', 'in', 2], ['lamthem', 'in', 1], ['thuong', 'in', 0], ['duoccho', 'in', 3], ['thukhac', 'in', 7]];
-const SUBS = { an: ['cho', 'anngoai', 'caphe'], di: ['xang', 'grab', 'guixe'], nha: ['tiennha', 'diennuoc', 'internet'], mua: ['quanao', 'lamdep', 'canhan'], giaitri: ['dichvu', 'vuichoi'] };
+export const COLORS = ['#FFCB3D', '#A78FDD', '#35205E', '#D3C5F0', '#F4A3B5', '#8CCFC0', '#6F86D9', '#FFE9AD', '#FFD96A'];
+const CATS = [['an', 'out', 0], ['di', 'out', 1], ['nha', 'out', 2], ['mua', 'out', 3], ['giaitri', 'out', 4], ['suckhoe', 'out', 5], ['giaoduc', 'out', 6], ['trano', 'out', 8], ['khac', 'out', 7], ['luong', 'in', 2], ['lamthem', 'in', 1], ['thuong', 'in', 0], ['duoccho', 'in', 3], ['thukhac', 'in', 7]];
+const SUBS = { an: ['cho', 'anngoai', 'caphe'], di: ['xang', 'grab', 'guixe'], nha: ['tiennha', 'diennuoc', 'internet'], mua: ['quanao', 'lamdep', 'canhan'], giaitri: ['dichvu', 'vuichoi'], trano: ['nocanhan', 'nothe', 'tragop', 'laivay'] };
 // wait: khoản đọc từ thông báo ngân hàng, chưa ghi vào sổ. cat rỗng: chưa rõ nhóm. skip: lý do nên bỏ qua.
 // from: nơi thanh toán hoặc nội dung gốc, để lần sau đoán nhóm. sig: dấu vân của thông báo, để nhận ra khi dán hai lần.
 // name rỗng: dùng tên có sẵn theo ngôn ngữ. asked: đã hỏi "đang có bao nhiêu tiền" chưa.
 export const blank = () => ({
-  v: 2, skin: null, lang: null, asked: false, start: 0,
+  v: 2, debtGroups: true, skin: null, lang: null, asked: false, start: 0,
   cats: CATS.map(([id, type, c]) => ({ id, type, name: '', color: COLORS[c] })),
   subs: Object.entries(SUBS).flatMap(([cat, ids]) => ids.map(id => ({ id, cat, name: '' }))),
   items: [], recs: [], wait: [],
@@ -39,6 +39,13 @@ export function clean(raw) {
     }
     const outs = new Set(s.cats.filter(c => c.type === 'out').map(c => c.id));
     s.subs = (Array.isArray(raw.subs) ? raw.subs : s.subs).filter(Boolean).map(b => ({ id: idOf(b.id), cat: idOf(b.cat), name: text(b.name, 40) })).filter(b => outs.has(b.cat) && (b.name || BUILTIN.has(b.id)) && fresh(b.id));
+    // Chỉ bổ sung cho sổ cũ. Không tạo lại nhóm mà người dùng đã xoá.
+    if (!raw.debtGroups && !s.cats.some(c => c.id === 'trano') && fresh('trano')) {
+      const defaults = blank();
+      s.cats.splice(s.cats.findIndex(c => c.id === 'khac'), 0, defaults.cats.find(c => c.id === 'trano'));
+      s.subs.push(...defaults.subs.filter(b => b.cat === 'trano' && fresh(b.id)));
+    }
+    if (raw.hideReview === true) s.hideReview = true;
   }
   const cats = new Set(s.cats.map(c => c.id)), subs = new Map(s.subs.map(b => [b.id, b.cat])), ids = new Set();
   const entry = e => {
@@ -58,6 +65,17 @@ export function clean(raw) {
 export function load(store) {
   for (const k of [KEY, OLD_KEY]) { try { const s = clean(JSON.parse(store.getItem(k))); if (s) return s; } catch {} }
   return blank();
+}
+
+// Không tự chuyển giao dịch đã ghi. Chỉ đề xuất các khoản Khác chưa có nhóm nhỏ.
+export function debtCandidates(book) {
+  const rows = [];
+  for (const e of book.items) {
+    if (e.cat !== 'khac' || e.sub) continue;
+    const target = repayment(e.note, book);
+    if (target?.cat === 'trano') rows.push({ e, target });
+  }
+  return rows;
 }
 
 // Khoản lặp lại: next là ngày sẽ ghi lần tới. Tháng thiếu ngày 29, 30, 31 thì ghi vào ngày cuối tháng.

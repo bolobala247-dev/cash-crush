@@ -21,7 +21,7 @@ Ngôn ngữ: tiếng Việt và tiếng Anh, tự chọn theo máy, đổi trong
 - Ví dụ trong hình: 6.200.000 (tháng trước còn lại) + 21.500.000 (thu) − 7.820.000 (chi) = 19.880.000 đ.
 - Chi quá số đang có thì hiện số âm.
 
-## 19 màn hình
+## Màn hình
 
 | # | Màn | Làm được gì |
 |---|---|---|
@@ -44,12 +44,21 @@ Ngôn ngữ: tiếng Việt và tiếng Anh, tự chọn theo máy, đổi trong
 | 17 | Sửa nhóm | Đổi tên, thêm nhóm nhỏ, xoá nhóm. Giao diện Xu có thêm chọn màu |
 | 18 | Xoá nhóm nhỏ | Chọn nơi chuyển các khoản cũ trước khi xoá |
 | 19 | Thống kê một nhóm | Tiền chi theo từng nhóm nhỏ và các khoản gần đây |
+| 20 | Rà soát khoản trả nợ | Chọn khoản cũ trong Khác để đổi nhóm, có thể hoàn tác |
 
 ## Hình ảnh chính của mỗi giao diện
 
-- Vạch: mỗi ngày chi là một vạch, ngày có thu là vạch đậm kèm số tiền. Vạch thu không theo tỉ lệ với vạch chi, vì lương lớn hơn nhiều.
-- Hũ: mực nước = đang có ÷ (tháng trước còn lại + thu tháng này). Lương về thì nước dâng, chi thì nước rút.
-- Xu: vòng tròn lớn là toàn bộ tiền có trong tháng, đồng xu bên trong là các nhóm chi, khoảng trống là tiền còn lại.
+Cả ba giao diện hiển thị số dư, thu, chi và chênh lệch tháng. Giao dịch có dấu cộng hoặc trừ và tên nhóm.
+
+- **Vạch** vẽ thu phía trên và chi phía dưới cùng một trục. Chạm ngày có giao dịch để xem chi tiết.
+- **Hũ** hiển thị số dư đầu tháng, trả nợ và chi tiêu khác. Hũ nhỏ thể hiện tỷ lệ tiền còn lại so với số dư đầu tháng cộng thu tháng này.
+- **Xu** so sánh tỷ trọng trả nợ và chi tiêu trong tổng tiền ra. Khi không có khoản trả nợ, các đồng xu thể hiện từng nhóm chi. Chạm đồng xu hoặc chú giải để mở sổ đã lọc.
+
+## Trả nợ
+
+- Gợi ý nhóm cho các câu như “trả nợ Bình 1tr”, “trả tín dụng 5tr5”, “trả góp điện thoại 1tr” và “trả lãi vay 500k”. Khi ghi trả thẻ, app nhắc kiểm tra xem đã tính chi lúc mua hàng chưa.
+- Sổ cũ giữ nguyên giao dịch. Mở **Rà soát khoản trả nợ** từ trang chính hoặc Cài đặt để xem và chọn các khoản Khác chưa có nhóm nhỏ. Việc chuyển nhóm chỉ áp dụng với các giao dịch đã chọn, giữ nguyên số dư và lịch lặp lại.
+- Thống kê có ba bộ lọc **Tất cả**, **Chi tiêu** (chi ngoài trả nợ) và **Trả nợ**. Chọn tổng tháng để mở các giao dịch tương ứng.
 
 ## Khoản lặp lại
 
@@ -68,11 +77,12 @@ Web app không tự chạy khi đang đóng. Các khoản đến hạn được 
 | Giải trí | Dịch vụ trực tuyến; Vui chơi |
 | Sức khoẻ | Không có, tự thêm khi cần |
 | Giáo dục | Không có, tự thêm khi cần |
+| Trả nợ | Cá nhân, Thẻ tín dụng, Trả góp, Lãi vay |
 | Khác | Không có, tự thêm khi cần |
 
 - Nhóm thu giữ một cấp: Lương, Làm thêm, Thưởng, Được cho, Khác.
 - Nhóm nhỏ không bắt buộc. Chọn nhóm lớn là lưu được.
-- Thống kê, trang chính và đồng xu chỉ hiện nhóm lớn. Bấm vào nhóm mới thấy nhóm nhỏ. Khoản không chọn nhóm nhỏ gom vào "Chưa chia nhóm nhỏ". Nhóm không có chi trong tháng thì ẩn khỏi thống kê.
+- Thống kê tổng hợp theo nhóm lớn, có thể mở chi tiết từng nhóm nhỏ. Khoản không chọn nhóm nhỏ gom vào "Chưa chia nhóm nhỏ". Nhóm không có chi trong tháng thì ẩn khỏi thống kê.
 - Đổi tên hoặc chuyển nhóm nhỏ sang nhóm lớn khác: các khoản cũ đi theo.
 - Xoá nhóm đang có giao dịch: phải chọn nơi chuyển các khoản đó. Nhóm nhỏ mặc định chuyển về nhóm lớn, nhóm lớn mặc định chuyển về "Khác".
 - Không xoá được nhóm "Khác".
