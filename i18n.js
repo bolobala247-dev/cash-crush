@@ -4,6 +4,10 @@ const VI_D = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm'
 const EN_D = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const STR = {
   vi: {
+    incomeLabel: 'Thu nhập', noOut: 'Tháng này chưa có khoản chi.', debtDetail: 'Chi tiết trả nợ', trano: 'Trả nợ', nocanhan: 'Cá nhân', nothe: 'Thẻ tín dụng', tragop: 'Trả góp', laivay: 'Lãi vay',
+    delta: 'Chênh lệch tháng', opening: 'Số dư đầu tháng', paid: 'Đã trả nợ', spending: 'Chi tiêu', nonDebt: 'Chi tiêu khác', groups: 'Tiền ra theo nhóm', balancePct: 'Tỷ lệ tiền còn lại',
+    review: 'Rà soát khoản trả nợ', reviewHint: 'Chọn các khoản muốn chuyển từ nhóm Khác. Số dư và tổng chi sẽ giữ nguyên.', moveDebt: n => 'Chuyển ' + n + ' khoản', hideReview: 'Ẩn gợi ý trên trang chính',
+    cardHint: 'Nếu đã ghi chi khi quẹt thẻ, ghi thêm lần trả thẻ này sẽ tính chi hai lần.', netDay: 'Chênh lệch', quick: 'Ghi thu hoặc chi…',
     giaitri: 'Giải trí', suckhoe: 'Sức khoẻ', giaoduc: 'Giáo dục', cho: 'Đi chợ, siêu thị', anngoai: 'Ăn ngoài', caphe: 'Cà phê', xang: 'Xăng', grab: 'Grab, taxi', guixe: 'Gửi xe', tiennha: 'Tiền nhà', diennuoc: 'Điện nước', internet: 'Internet', quanao: 'Quần áo', lamdep: 'Làm đẹp', canhan: 'Đồ dùng cá nhân', dichvu: 'Dịch vụ trực tuyến', vuichoi: 'Vui chơi',
     home: 'Tổng quan', newItem: 'Ghi khoản mới', editItem: 'Sửa khoản này', delShort: 'Xoá', saveNew: (inc, a) => (inc ? 'Ghi thu ' : 'Ghi chi ') + a, enter: 'Nhấn Enter để ghi nhanh', recent: 'Gần đây', nItem: n => n + ' khoản',
     subOpt: 'Nhóm nhỏ, không bắt buộc', subs: 'Nhóm nhỏ', addSub: 'Thêm nhóm nhỏ', editSub: 'Sửa nhóm nhỏ', subName: 'Tên nhóm nhỏ', parent: 'Thuộc nhóm', color: 'Màu đồng xu', follow: 'Đổi tên thì các khoản cũ tự đổi theo.', noSub: 'Chưa chia nhóm nhỏ', made: c => c + ' gồm những gì', spentIn: m => 'Đã chi trong ' + m.toLowerCase(), histOf: m => 'Giao dịch, ' + m.toLowerCase(),
@@ -14,7 +18,7 @@ export const STR = {
     today: 'Hôm nay', yesterday: 'Hôm qua', in: 'Thu', out: 'Chi', have: 'Đang có', neg: 'Đang âm', undo: 'Hoàn tác', back: 'Quay lại', close: 'Đóng', settings: 'Cài đặt', stats: 'Thống kê', all: 'Tất cả', seeAll: 'Xem tất cả', other: 'Khác',
     pick: 'Chọn kiểu ghi chép', pickD: 'Đổi lại lúc nào cũng được, dữ liệu giữ nguyên.', startQ: 'Bạn đang có bao nhiêu tiền?', startD: 'Gồm tiền mặt và tài khoản. Từ đây app cộng khoản thu, trừ khoản chi.', begin: 'Bắt đầu', later: 'Để sau',
     emptyV: 'Mỗi ngày sẽ là một vạch.<br>Gõ thử “lương 18tr” hoặc “phở 45k”.', emptyH: 'Hũ đang trống.<br>Ghi khoản thu đầu tiên để đổ đầy.', emptyX: 'Ví đang trống.<br>Bấm dấu cộng để ghi khoản đầu tiên.', ask: 'Ghi thu hoặc chi, ví dụ “lương 18tr”',
-    inM: 'Thu tháng này', outM: 'Chi tháng này', prev: 'Tháng trước còn lại', addIn: 'Ghi thu', addOut: 'Ghi chi', addAny: 'Ghi thu hoặc chi', daily: 'Chi tiêu từng ngày trong tháng',
+    inM: 'Thu tháng này', outM: 'Chi tháng này', prev: 'Tháng trước còn lại', addIn: 'Ghi thu', addOut: 'Ghi chi', addAny: 'Ghi thu hoặc chi', daily: 'Thu chi từng ngày trong tháng',
     amount: 'Số tiền', date: 'Ngày', note: 'Ghi chú', cat: 'Nhóm', none: 'Không có', noAmt: 'Chưa có', needAmt: 'Nhập số tiền để ghi', save: 'Lưu thay đổi', del: 'Xoá khoản này', addNote: 'Thêm ghi chú', repeat: 'Lặp lại mỗi tháng', repeatS: 'Lặp lại', ph: 'phở 45k', hint: 'App tự nhận ra thu hay chi từ câu bạn gõ', del1: 'Xoá một số',
     jarLeft: a => 'Trong hũ còn ' + a, jarHas: a => 'Trong hũ sẽ có ' + a, jarNeg: a => 'Hũ sẽ âm ' + a,
     saved: 'Đã lưu thay đổi', added: (inc, a, c) => (inc ? 'Đã ghi thu ' : 'Đã ghi chi ') + a + ' vào ' + c, removed: 'Đã xoá khoản này', auto: n => 'Đã tự ghi ' + n + ' khoản lặp lại', noSave: 'Không lưu được: trình duyệt đang chặn hoặc hết chỗ lưu.',
@@ -30,6 +34,10 @@ export const STR = {
     badFile: 'File này không phải bản sao lưu của app.', askRestore: (a, b) => 'Thay ' + a + ' khoản hiện có bằng ' + b + ' khoản trong bản sao lưu?', restored: 'Đã khôi phục', askWipe: n => 'Xoá toàn bộ ' + n + ' khoản thu chi và các khoản lặp lại trên máy này?', wiped: 'Đã xoá toàn bộ', noWipe: 'Chưa có khoản nào để xoá', csvHead: ['Ngày', 'Loại', 'Nhóm', 'Nhóm nhỏ', 'Ghi chú', 'Số tiền'],
   },
   en: {
+    incomeLabel: 'Income', noOut: 'No spending this month.', debtDetail: 'Repayment details', trano: 'Repayments', nocanhan: 'Personal', nothe: 'Credit card', tragop: 'Installments', laivay: 'Loan interest',
+    delta: 'Monthly change', opening: 'Opening balance', paid: 'Debt repaid', spending: 'Spending', nonDebt: 'Other spending', groups: 'Outflows by category', balancePct: 'Share remaining',
+    review: 'Review debt payments', reviewHint: 'Choose entries to move from Other. Your balance and total outflows will stay the same.', moveDebt: n => 'Move ' + n + ' entries', hideReview: 'Hide suggestion on home screen',
+    cardHint: 'If you recorded the original purchases, adding this card payment will count them twice.', netDay: 'Net change', quick: 'Add income or spending…',
     giaitri: 'Fun', suckhoe: 'Health', giaoduc: 'Education', cho: 'Groceries', anngoai: 'Eating out', caphe: 'Coffee', xang: 'Fuel', grab: 'Grab, taxi', guixe: 'Parking', tiennha: 'Rent', diennuoc: 'Utilities', internet: 'Internet', quanao: 'Clothes', lamdep: 'Beauty', canhan: 'Personal care', dichvu: 'Online services', vuichoi: 'Going out',
     home: 'Overview', newItem: 'New entry', editItem: 'Edit entry', delShort: 'Delete', saveNew: (inc, a) => (inc ? 'Add income ' : 'Add spending ') + a, enter: 'Press Enter to save quickly', recent: 'Recent', nItem: n => n + (n === 1 ? ' entry' : ' entries'),
     subOpt: 'Subcategory, optional', subs: 'Subcategories', addSub: 'Add subcategory', editSub: 'Edit subcategory', subName: 'Subcategory name', parent: 'Belongs to', color: 'Coin colour', follow: 'Rename it and past entries follow.', noSub: 'No subcategory', made: c => 'What’s in ' + c, spentIn: m => 'Spent in ' + m, histOf: m => 'Entries, ' + m,
@@ -40,7 +48,7 @@ export const STR = {
     today: 'Today', yesterday: 'Yesterday', in: 'Income', out: 'Spent', have: 'You have', neg: 'Overdrawn by', undo: 'Undo', back: 'Back', close: 'Close', settings: 'Settings', stats: 'Statistics', all: 'All', seeAll: 'See all', other: 'Other',
     pick: 'Pick your style', pickD: 'Switch any time. Your data stays the same.', startQ: 'How much money do you have?', startD: 'Count cash and bank accounts. From here the app adds income and subtracts spending.', begin: 'Start', later: 'Skip for now',
     emptyV: 'Each day becomes a mark.<br>Try “salary 18m” or “lunch 45k”.', emptyH: 'The jar is empty.<br>Add your first income to fill it.', emptyX: 'Your purse is empty.<br>Tap the plus to add your first entry.', ask: 'Add income or spending, “lunch 45k”',
-    inM: 'Income this month', outM: 'Spent this month', prev: 'Left from last month', addIn: 'Add income', addOut: 'Add spending', addAny: 'Add income or spending', daily: 'Spending per day this month',
+    inM: 'Income this month', outM: 'Spent this month', prev: 'Left from last month', addIn: 'Add income', addOut: 'Add spending', addAny: 'Add income or spending', daily: 'Daily income and spending',
     amount: 'Amount', date: 'Date', note: 'Note', cat: 'Category', none: 'None', noAmt: 'Not yet', needAmt: 'Enter an amount', save: 'Save changes', del: 'Delete', addNote: 'Add a note', repeat: 'Repeat every month', repeatS: 'Monthly', ph: 'lunch 45k', hint: 'The app tells income from spending as you type', del1: 'Delete a digit',
     jarLeft: a => a + ' left in the jar', jarHas: a => 'The jar will hold ' + a, jarNeg: a => 'The jar will be short ' + a,
     saved: 'Changes saved', added: (inc, a, c) => (inc ? 'Added income ' : 'Added spending ') + a + ' to ' + c, removed: 'Entry deleted', auto: n => n + (n > 1 ? ' monthly entries' : ' monthly entry') + ' added', noSave: 'Couldn’t save: the browser is blocking storage or it is full.',
